@@ -42,7 +42,7 @@ export function StudioHeader({ workspace, onChange, busy }: {
         </div>
         <h3>Organize &amp; Combine</h3>
         <p>Add one or more files. Drag pages to reorder them, or use the arrows under each page.
-          On a touch screen, press and hold to drag. Export follows the displayed order.</p>
+          On a touch screen, press and hold to drag. Choose Arrange PDF to review the output order before exporting.</p>
         <h3>Edit PDF</h3>
         <p>Select text on the page or use Text list to find small fragments.
           Press Ctrl + Enter or ⌘ + Enter to apply your replacement.

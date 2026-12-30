@@ -95,6 +95,7 @@ test('Organize & Combine exports the reordered RC4 and ordinary pages', async ({
   await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 10 })
   await page.mouse.up()
   await expect(pages.first()).toContainText('Page 2')
+  await page.getByRole('button', { name: 'Arrange PDF' }).click()
   const bytes = await download(page, 'Export PDF (3)', 'combined.pdf')
   await checkExport(bytes, ['RC4 page 2', 'RC4 page 1', 'Plain page 2'])
 })
@@ -128,6 +129,7 @@ test('bad files and cancellation leave valid batch entries usable', async ({ pag
   await page.getByRole('button', { name: 'Cancel' }).click({ timeout: 6000 })
   await expect(page.locator('.pdf-card')).toHaveCount(1)
   expect(alerts.shift()).toMatch(/wrong-type.*PDF header.*\nbroken.*damaged/)
+  await page.getByRole('button', { name: 'Arrange PDF' }).click()
   await checkExport(await download(page, 'Export PDF (2)', 'combined.pdf'), ['Valid page 1', 'Valid page 2'])
 })
 
@@ -154,6 +156,7 @@ test('Edit PDF keeps unsaved edits if a new PDF has unsupported encryption', asy
 test('40-bit RC4 supports Save As cancellation and retry', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles(file('legacy', await fixture('Legacy', 'rc4-40')))
   await authorize(page)
+  await page.getByRole('button', { name: 'Arrange PDF' }).click()
   const save = page.getByRole('button', { name: 'Export PDF (2)' })
   await page.evaluate(() => {
     window.showSaveFilePicker = async () => {
@@ -174,4 +177,25 @@ test('40-bit RC4 supports Save As cancellation and retry', async ({ page }) => {
   await page.waitForFunction(() => window.closedFile, null, { timeout: 6000 })
   const bytes = new Uint8Array(await page.evaluate(() => window.saved))
   await checkExport(bytes, ['Legacy page 1', 'Legacy page 2'])
+})
+
+test('empty groups, cross-file moves and reassembly use review order', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.locator('input[type=file]').setInputFiles(await Promise.all(
+    ['First', 'Empty', 'Last'].map(async name => file(name, await fixture(name)))))
+  const cards = page.locator('.pdf-card')
+  for (const n of [1, 2]) await cards.nth(1).getByLabel('Remove page ' + n).click()
+  const save = page.getByText('Export PDF (4)')
+  await expect(save).toBeDisabled()
+  await page.getByRole('button', { name: 'Arrange PDF' }).press('Enter')
+  await expect(save).toBeEnabled()
+  await expect(page.locator('.flying-card')).toHaveCount(0)
+  await page.getByText('Rearrange').click()
+  await cards.first().getByLabel('Move page 2 later').click()
+  await expect(save).toBeDisabled()
+  await page.getByRole('button', { name: 'Arrange PDF' }).click()
+  await page.locator('.deck').press('ArrowRight')
+  await expect(page.locator('.deck p')).toContainText('Last.pdf · Page 1')
+  await checkExport(await download(page, 'Export PDF (4)', 'combined.pdf'),
+    ['First page 1', 'Last page 1', 'First page 2', 'Last page 2'])
 })

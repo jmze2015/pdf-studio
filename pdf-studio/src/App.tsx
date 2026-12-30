@@ -69,7 +69,7 @@ function SortablePage({ page, onDelete, onMove, first, last }: PageActions & { p
 
   const label = `page ${page.originalPageIndex + 1}`
   return (
-    <div ref={setNodeRef} style={style} className="page-card" role="group" aria-label={`${page.sourceName}, ${label}`}>
+    <div ref={setNodeRef} style={style} data-card={page.id} className="page-card" role="group" aria-label={`${page.sourceName}, ${label}`}>
       <div ref={setActivatorNodeRef} className="page-drag-surface"
         {...attributes} {...listeners} aria-label={`Reorder ${label}`}>
         <img src={page.thumbnail} alt="" draggable={false} />
@@ -139,7 +139,52 @@ export default function App() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   const [message, setMessage] = useState('')
-  const busy = isOpening || isExporting
+  // Identity also invalidates an in-flight assembly if a pending drop changes the files.
+  const [assembled, setAssembled] = useState<PdfFileItem[]>()
+  const [arranging, setArranging] = useState(false)
+  const [current, setCurrent] = useState(0)
+  const ready = assembled === pdfFiles
+  const arrange = async () => {
+    setCurrent(0)
+    setArranging(true)
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const cards = new Map(Array.from(document.querySelectorAll<HTMLElement>('[data-card]'),
+        element => [element.dataset.card, element]))
+      const groups = document.querySelectorAll('.pdf-header')
+      let start = 0
+      const origins = pdfFiles.map((file, i) => {
+        start += file.pages.length
+        return { end: start, rect: groups[i].getBoundingClientRect() }
+      })
+      const width = Math.min(innerWidth * .48, innerHeight * .34, 260)
+      // Bound concurrent layers and total duration even for thousands of pages.
+      const count = Math.min(36, pages.length)
+      const flights = Array.from({ length: count }, (_, i) => {
+        const index = Math.round(i * (pages.length - 1) / Math.max(1, count - 1))
+        const page = pages[index]
+        const rect = cards.get(page.id)?.getBoundingClientRect() ?? origins.find(g => g.end > index)!.rect
+        const x = rect.left + rect.width / 2 - innerWidth / 2
+        const y = Math.min(innerHeight + 80, rect.top + rect.height / 2) - innerHeight / 2
+        return { page, x, y, i }
+      })
+      await Promise.all(flights.map(async ({ page, x, y, i }) => {
+        const image = new Image()
+        image.src = page.thumbnail
+        image.className = 'flying-card'
+        image.style.width = width + 'px'
+        image.style.zIndex = String(100 + count - i)
+        document.body.append(image)
+        await image.animate([
+          { transform: `translate(${x}px,${y}px) scale(.5) rotate(-10deg)` },
+          { transform: `rotate(${Math.min(i, 5) * 2}deg)` },
+        ], { duration: 490, delay: 420 * i / count, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' }).finished
+        return image
+      })).then(images => images.forEach(image => image.remove()))
+    }
+    setAssembled(pdfFiles)
+    setArranging(false)
+  }
+  const busy = isOpening || isExporting || arranging
 
   const handleFiles = async (files: File[]) => {
     if (!files.length || busy) return
@@ -351,7 +396,7 @@ export default function App() {
   }
 
   const exportCombinedPdf = async () => {
-    if (totalPages === 0 || isExporting) {
+    if (!ready || busy) {
       return
     }
 
@@ -365,14 +410,12 @@ export default function App() {
           sources.set(id, await loadForExport(file))
         }
 
-        for (const { pages } of pdfFiles) {
           for (const page of pages) {
             const source = sources.get(page.sourcePdfId)
             if (!source) throw new Error('Missing source document')
             const [copy] = await output.copyPages(source, [page.originalPageIndex])
             output.addPage(copy)
           }
-        }
         return output.save()
       })
     } finally {
@@ -401,14 +444,38 @@ export default function App() {
                 </p>
               </div>
               <div className="actions">
-                <FileButton className="secondary" multiple disabled={busy} onFiles={handleFiles}>
+                {!ready && <FileButton className="secondary" multiple disabled={busy} onFiles={handleFiles}>
                   <Plus /> {isOpening ? 'Opening…' : 'Add PDFs'}
-                </FileButton>
-                <button className="primary export-button" disabled={!totalPages || busy} onClick={exportCombinedPdf}>
+                </FileButton>}
+                <button className={ready ? 'secondary' : 'primary'} disabled={!totalPages || busy}
+                  onClick={() => ready ? setAssembled(undefined) : arrange()}>
+                  {ready ? 'Rearrange' : arranging ? 'Arranging…' : 'Arrange PDF'}
+                </button>
+                <button className="primary export-button" disabled={!ready || busy} onClick={exportCombinedPdf}>
                   <Download /> {isExporting ? 'Exporting…' : `Export PDF (${totalPages})`}
                 </button>
               </div>
             </header>
+            {ready ? (
+              <div className="deck" role="region" aria-label="Output order" tabIndex={0}
+                onKeyDown={event => {
+                  if (event.key === 'ArrowLeft') setCurrent(i => Math.max(0, i - 1))
+                  if (event.key === 'ArrowRight') setCurrent(i => Math.min(totalPages - 1, i + 1))
+                }}>
+                <div className="deck-controls">
+                  <button className="secondary" aria-label="Previous output page" disabled={!current} onClick={() => setCurrent(current - 1)}><ArrowLeft /></button>
+                  <strong aria-live="polite">Page {current + 1} of {totalPages}</strong>
+                  <button className="secondary" aria-label="Next output page" disabled={current === totalPages - 1} onClick={() => setCurrent(current + 1)}><ArrowRight /></button>
+                </div>
+                <img className="deck-top" src={pages[current].thumbnail} alt={`Output page ${current + 1}`} />
+                <p>{pages[current].sourceName} · Page {pages[current].originalPageIndex + 1}</p>
+                <div className="deck-strip">
+                  {pages.map((page, i) => <button key={page.id} aria-current={current === i ? 'page' : undefined}
+                    ref={current === i ? node => { node?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } : undefined}
+                    onClick={() => setCurrent(i)}><img loading="lazy" src={page.thumbnail} alt="" />{i + 1}</button>)}
+                </div>
+              </div>
+            ) : <div inert={arranging}>
             <DropZone compact disabled={busy} onFiles={handleFiles}>
               <Plus /> Drop more PDFs here
             </DropZone>
@@ -436,6 +503,7 @@ export default function App() {
               if (totalPages && !confirm('Clear all files and the current page order?')) return
               setPdfFiles([])
             }}><X /> Clear all files</button>
+            </div>}
           </section>
         ))}
       </main>

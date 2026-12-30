@@ -376,3 +376,16 @@ textarea { min-height: 94px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+.actions { flex-wrap: wrap; }
+.flying-card { position: fixed; inset: 0; margin: auto; max-height: 64vh; object-fit: contain; pointer-events: none; box-shadow: 0 6px 22px #14264038; }
+.deck { background: #edf2fa; border-radius: 18px; padding: 16px; text-align: center; overflow-wrap: anywhere; }
+.deck-controls, .deck-strip { display: flex; align-items: center; gap: 12px; }
+.deck-controls { justify-content: center; }
+.deck-top { display: block; margin: 24px auto; max-width: 90%; max-height: 50vh; box-shadow: 4px 4px white, 5px 5px #ccd4df, 9px 9px white, 10px 12px 22px #1e33532b; }
+.deck-strip { overflow-x: auto; padding: 12px; }
+.deck-strip button { flex: none; padding: 6px; border-radius: 8px; }
+.deck-strip button:first-child { margin-left: auto; }
+.deck-strip button:last-child { margin-right: auto; }
+.deck-strip img { display: block; width: 50px; height: 64px; object-fit: contain; margin-bottom: 4px; }
+.deck-strip [aria-current] { background: #204fae; color: white; }

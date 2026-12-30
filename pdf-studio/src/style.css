@@ -859,3 +859,25 @@ input {
 .remove-edit-button:hover {
   background: #fef2f2;
 }
+.pdf-access {
+  border: none;
+  color: inherit;
+  max-width: 440px;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.pdf-access::backdrop {
+  background: rgb(17 24 39 / 45%);
+}
+
+.pdf-access input {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  padding: 10px;
+}
+
+.pdf-access [role="alert"] {
+  color: #b91c1c;
+}

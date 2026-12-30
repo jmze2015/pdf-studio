@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import * as pdfjsLib from 'pdfjs-dist'
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { loadForExport, openPdf, pdfMessage, thumbnails } from './pdf'
+import { savePdf } from './savePdf'
+import { usePdfAccess } from './usePdfAccess'
 import { PDFDocument } from 'pdf-lib'
 import EditPage from './pages/EditPage'
 
@@ -20,20 +21,6 @@ import {
 
 import { CSS } from '@dnd-kit/utilities'
 
-declare global {
-  interface Window {
-    showSaveFilePicker?: (options?: {
-      suggestedName?: string
-      types?: {
-        description?: string
-        accept: Record<string, string[]>
-      }[]
-    }) => Promise<FileSystemFileHandle>
-  }
-}
-
-pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
-
 type PdfPage = {
   id: string
   sourcePdfId: string
@@ -44,6 +31,7 @@ type PdfPage = {
 type PdfFileItem = {
   id: string
   file: File
+  encrypted: boolean
   expanded: boolean
   pages: PdfPage[]
 }
@@ -168,71 +156,45 @@ export default function App() {
   const [pdfFiles, setPdfFiles] = useState<PdfFileItem[]>([])
   const [isExporting, setIsExporting] = useState(false)
 
+  const [isOpening, setIsOpening] = useState(false)
+  const { request, dialog } = usePdfAccess()
+
   const handleFiles = async (files: FileList | null) => {
-    if (!files) return
+    if (!files || isOpening || isExporting) return
 
-    const incoming = Array.from(files).filter(
-      (file) => file.type === 'application/pdf',
-    )
-
+    setIsOpening(true)
     const loadedFiles: PdfFileItem[] = []
-
-    for (const file of incoming) {
-      const pdfId = crypto.randomUUID()
-
-      const arrayBuffer = await file.arrayBuffer()
-
-      const pdf = await pdfjsLib.getDocument({
-        data: arrayBuffer,
-      }).promise
-
-      const pages: PdfPage[] = []
-
-      for (
-        let pageNumber = 1;
-        pageNumber <= pdf.numPages;
-        pageNumber++
-      ) {
-        const page = await pdf.getPage(pageNumber)
-
-        const viewport = page.getViewport({
-          scale: 0.25,
-        })
-
-        const canvas = document.createElement('canvas')
-        const context = canvas.getContext('2d')
-
-        if (!context) continue
-
-        canvas.width = viewport.width
-        canvas.height = viewport.height
-
-        await page.render({
-          canvas,
-          canvasContext: context,
-          viewport,
-        }).promise
-
-        pages.push({
-          id: crypto.randomUUID(),
-          sourcePdfId: pdfId,
-          originalPageIndex: pageNumber - 1,
-          thumbnail: canvas.toDataURL('image/png'),
-        })
+    const failures: string[] = []
+    try {
+      for (const input of Array.from(files)) {
+        try {
+          const opened = await openPdf(input, request)
+          if (!opened) continue
+          const { file, pdf, encrypted } = opened
+          try {
+            const id = crypto.randomUUID()
+            const images = await thumbnails(pdf, 0.25)
+            loadedFiles.push({
+              id, file, encrypted, expanded: true,
+              pages: images.map((thumbnail, originalPageIndex) => ({
+                id: crypto.randomUUID(),
+                sourcePdfId: id,
+                originalPageIndex,
+                thumbnail,
+              })),
+            })
+          } finally {
+            await pdf.loadingTask.destroy()
+          }
+        } catch (error) {
+          failures.push(`${input.name} — ${pdfMessage(error)}`)
+        }
       }
-
-      loadedFiles.push({
-        id: pdfId,
-        file,
-        expanded: true,
-        pages,
-      })
+      setPdfFiles(current => [...current, ...loadedFiles])
+      if (failures.length) alert(failures.join('\n'))
+    } finally {
+      setIsOpening(false)
     }
-
-    setPdfFiles((current) => [
-      ...current,
-      ...loadedFiles,
-    ])
   }
 
   const toggleExpanded = (id: string) => {
@@ -398,95 +360,23 @@ export default function App() {
     try {
       setIsExporting(true)
 
-      const outputPdf = await PDFDocument.create()
-
-      const sourceDocuments =
-        new Map<string, PDFDocument>()
-
-      for (const pdf of pdfFiles) {
-        const bytes = await pdf.file.arrayBuffer()
-
-        const sourceDocument =
-          await PDFDocument.load(bytes)
-
-        sourceDocuments.set(
-          pdf.id,
-          sourceDocument,
-        )
-      }
-
-      for (const pdf of pdfFiles) {
-        for (const page of pdf.pages) {
-          const sourceDocument =
-            sourceDocuments.get(
-              page.sourcePdfId,
-            )
-
-          if (!sourceDocument) {
-            continue
-          }
-
-          const [copiedPage] =
-            await outputPdf.copyPages(
-              sourceDocument,
-              [page.originalPageIndex],
-            )
-
-          outputPdf.addPage(copiedPage)
+      await savePdf('combined.pdf', async () => {
+        const output = await PDFDocument.create()
+        const sources = new Map<string, PDFDocument>()
+        for (const { id, file } of pdfFiles) {
+          sources.set(id, await loadForExport(file))
         }
-      }
 
-      const outputBytes =
-        await outputPdf.save()
-
-      const blob = new Blob(
-  [outputBytes as BlobPart],
-  {
-    type: 'application/pdf',
-  },
-)
-
-if (window.showSaveFilePicker) {
-  const fileHandle = await window.showSaveFilePicker({
-    suggestedName: 'combined.pdf',
-    types: [
-      {
-        description: 'PDF Document',
-        accept: {
-          'application/pdf': ['.pdf'],
-        },
-      },
-    ],
-  })
-
-  const writable =
-    await fileHandle.createWritable()
-
-  await writable.write(blob)
-  await writable.close()
-} else {
-  const url =
-    URL.createObjectURL(blob)
-
-  const link =
-    document.createElement('a')
-
-  link.href = url
-  link.download = 'combined.pdf'
-  link.click()
-
-  URL.revokeObjectURL(url)
-}
-      
-    } catch (error) {
-      console.error(
-        'Failed to export PDF:',
-        error,
-      )
-
-      alert(
-        'Something went wrong while exporting the PDF.',
-      )
+        for (const { pages } of pdfFiles) {
+          for (const page of pages) {
+            const source = sources.get(page.sourcePdfId)
+            if (!source) throw new Error('Missing source document')
+            const [copy] = await output.copyPages(source, [page.originalPageIndex])
+            output.addPage(copy)
+          }
+        }
+        return output.save()
+      })
     } finally {
       setIsExporting(false)
     }
@@ -494,6 +384,7 @@ if (window.showSaveFilePicker) {
 
 return (
   <main className="app-shell">
+    {dialog}
     <nav className="workspace-nav">
       <button
         type="button"
@@ -502,6 +393,7 @@ return (
             ? 'workspace-tab active'
             : 'workspace-tab'
         }
+        disabled={isOpening || isExporting}
         onClick={() => setWorkspace('organize')}
       >
         Organize & Combine
@@ -514,6 +406,7 @@ return (
             ? 'workspace-tab active'
             : 'workspace-tab'
         }
+        disabled={isOpening || isExporting}
         onClick={() => setWorkspace('edit')}
       >
         Edit PDF
@@ -521,7 +414,7 @@ return (
     </nav>
 
     {workspace === 'edit' ? (
-      <EditPage />
+      <EditPage request={request} isLoading={isOpening} setIsLoading={setIsOpening} />
     ) : (
       <>
         <header className="app-header">
@@ -535,15 +428,17 @@ return (
 
           <div className="header-actions">
             <label className="add-button">
-              Add PDFs
+              {isOpening ? 'Opening...' : 'Add PDFs'}
 
               <input
                 type="file"
                 accept="application/pdf"
                 multiple
-                onChange={(event) =>
-                  handleFiles(event.target.files)
-                }
+                disabled={isOpening || isExporting}
+                onChange={event => {
+                  void handleFiles(event.target.files)
+                  event.target.value = ''
+                }}
                 hidden
               />
             </label>
@@ -552,7 +447,7 @@ return (
               type="button"
               className="export-button"
               disabled={
-                totalPages === 0 ||
+                totalPages === 0 || isOpening ||
                 isExporting
               }
               onClick={exportCombinedPdf}
@@ -604,7 +499,7 @@ return (
                   </span>
 
                   <span className="file-name">
-                    {pdf.file.name}
+                    {pdf.file.name}{pdf.encrypted && ' · Exports unencrypted'}
                   </span>
 
                   <span className="page-count">

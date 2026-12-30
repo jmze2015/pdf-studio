@@ -6,40 +6,9 @@ import {
 
 import * as pdfjsLib from 'pdfjs-dist'
 
-import pdfWorker from
-  'pdfjs-dist/build/pdf.worker.min.mjs?url'
-
-import {
-  PDFDocument,
-  StandardFonts,
-  rgb,
-} from 'pdf-lib'
-
-pdfjsLib.GlobalWorkerOptions.workerSrc =
-  pdfWorker
-
-declare global {
-  interface Window {
-    showSaveFilePicker?: (
-      options?: {
-        suggestedName?: string
-        types?: {
-          description?: string
-          accept: Record<
-            string,
-            string[]
-          >
-        }[]
-      },
-    ) => Promise<FileSystemFileHandle>
-  }
-}
-
-type PdfDocument = Awaited<
-  ReturnType<
-    typeof pdfjsLib.getDocument
-  >['promise']
->
+import { StandardFonts, rgb } from 'pdf-lib'
+import { loadForExport, openPdf, pdfMessage, thumbnails as renderThumbnails, type RequestAccess } from '../pdf'
+import { savePdf } from '../savePdf'
 
 type TextRegion = {
   id: string
@@ -90,12 +59,22 @@ type TextEdit = {
   pdfFontSize: number
 }
 
-export default function EditPage() {
-  const [file, setFile] =
-    useState<File | null>(null)
+type EditPageProps = {
+  request: RequestAccess
+  isLoading: boolean
+  setIsLoading: (loading: boolean) => void
+}
 
-  const [pdfDocument, setPdfDocument] =
-    useState<PdfDocument | null>(null)
+export default function EditPage({ request, isLoading, setIsLoading }: EditPageProps) {
+  const [source, setSource] = useState<{
+    file: File
+    pdf: pdfjsLib.PDFDocumentProxy
+    encrypted: boolean
+  } | null>(null)
+  const file = source?.file
+  const pdfDocument = source?.pdf
+
+  useEffect(() => () => { void pdfDocument?.loadingTask.destroy() }, [pdfDocument])
 
   const [selectedPage, setSelectedPage] =
     useState(1)
@@ -108,9 +87,6 @@ export default function EditPage() {
 
   const [showTextRegions, setShowTextRegions] =
     useState(true)
-
-  const [isLoading, setIsLoading] =
-    useState(false)
 
   const [isSaving, setIsSaving] =
     useState(false)
@@ -141,105 +117,40 @@ export default function EditPage() {
    */
   const editorScale = 1.35
 
-  const handleOpenPdf = async (
-    selectedFile: File | null,
-  ) => {
-    if (!selectedFile) return
-
+  const handleOpenPdf = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const selectedFile = event.target.files?.[0]
+    event.target.value = ''
+    if (!selectedFile || isLoading || isSaving) return
     setIsLoading(true)
-
     try {
-      const bytes =
-        await selectedFile.arrayBuffer()
-
-      const pdf =
-        await pdfjsLib.getDocument({
-          data: bytes,
-        }).promise
-
-      setFile(selectedFile)
-      setPdfDocument(pdf)
-
+      const opened = await openPdf(selectedFile, request)
+      if (!opened) return
+      // Keep the previous document and edits intact until every preview succeeds.
+      try {
+        const images = await renderThumbnails(opened.pdf, 0.22)
+        setThumbnails(images.map((imageUrl, index) => ({ pageNumber: index + 1, imageUrl })))
+      } catch (error) {
+        await opened.pdf.loadingTask.destroy()
+        throw error
+      }
+      setSource(opened)
       setSelectedPage(1)
       setTextRegions([])
       setEdits([])
       setSelectedRegion(null)
       setEditValue('')
-
-      await createThumbnails(pdf)
     } catch (error) {
-      console.error(
-        'Unable to open PDF:',
-        error,
-      )
-
-      alert(
-        'PDF Studio could not open this PDF.',
-      )
+      alert(`${selectedFile.name} — ${pdfMessage(error)}`)
     } finally {
       setIsLoading(false)
     }
-  }
-
-  const createThumbnails = async (
-    pdf: PdfDocument,
-  ) => {
-    const newThumbnails:
-      PageThumbnail[] = []
-
-    for (
-      let pageNumber = 1;
-      pageNumber <= pdf.numPages;
-      pageNumber++
-    ) {
-      const page =
-        await pdf.getPage(pageNumber)
-
-      const viewport =
-        page.getViewport({
-          scale: 0.22,
-        })
-
-      const canvas =
-        document.createElement(
-          'canvas',
-        )
-
-      const context =
-        canvas.getContext('2d')
-
-      if (!context) continue
-
-      canvas.width =
-        Math.ceil(viewport.width)
-
-      canvas.height =
-        Math.ceil(viewport.height)
-
-      await page.render({
-        canvas,
-        canvasContext: context,
-        viewport,
-      }).promise
-
-      newThumbnails.push({
-        pageNumber,
-        imageUrl:
-          canvas.toDataURL(
-            'image/png',
-          ),
-      })
-    }
-
-    setThumbnails(
-      newThumbnails,
-    )
   }
 
   useEffect(() => {
     if (!pdfDocument) return
 
     let cancelled = false
+    let rendering: pdfjsLib.RenderTask | undefined
 
     const renderSelectedPage =
       async () => {
@@ -256,7 +167,7 @@ export default function EditPage() {
         const canvas =
           canvasRef.current
 
-        if (!canvas) return
+        if (!canvas || cancelled) return
 
         const context =
           canvas.getContext('2d')
@@ -285,11 +196,12 @@ export default function EditPage() {
           ),
         )
 
-        await page.render({
+        rendering = page.render({
           canvas,
           canvasContext: context,
           viewport,
-        }).promise
+        })
+        await rendering.promise
 
         const textContent =
           await page.getTextContent()
@@ -408,10 +320,13 @@ export default function EditPage() {
         }
       }
 
-    renderSelectedPage()
+    renderSelectedPage().catch(error => {
+      if (!cancelled) alert(pdfMessage(error))
+    })
 
     return () => {
       cancelled = true
+      rendering?.cancel()
     }
   }, [
     pdfDocument,
@@ -540,221 +455,125 @@ export default function EditPage() {
     setEditValue('')
   }
 
-  const savePdf = async () => {
-    if (
-      !file ||
-      edits.length === 0 ||
-      isSaving
-    ) {
-      return
-    }
-
+  const saveEdits = async () => {
+    if (!file || !edits.length || isSaving || isLoading) return
     setIsSaving(true)
-
     try {
-      const sourceBytes =
-        await file.arrayBuffer()
+      const name = file.name.replace(/\.pdf$/i, '')
+      await savePdf(`${name}-edited.pdf`, async () => {
+        const outputPdf = await loadForExport(file)
 
-      const outputPdf =
-        await PDFDocument.load(
-          sourceBytes,
-        )
-
-      /*
-       * Helvetica is our first-pass
-       * replacement font.
-       *
-       * Later we'll improve this by
-       * matching the source font.
-       */
-      const replacementFont =
-        await outputPdf.embedFont(
-          StandardFonts.Helvetica,
-        )
-
-      for (
-        let pageIndex = 0;
-        pageIndex <
-        outputPdf.getPageCount();
-        pageIndex++
-      ) {
-        const pageNumber =
-          pageIndex + 1
-
-        const page =
-          outputPdf.getPage(
-            pageIndex,
-          )
-
-        const pageEdits =
-          edits.filter(
-            (edit) =>
-              edit.pageNumber ===
-              pageNumber,
+        /*
+         * Helvetica is our first-pass
+         * replacement font.
+         *
+         * Later we'll improve this by
+         * matching the source font.
+         */
+        const replacementFont =
+          await outputPdf.embedFont(
+            StandardFonts.Helvetica,
           )
 
         for (
-          const edit
-          of pageEdits
+          let pageIndex = 0;
+          pageIndex <
+          outputPdf.getPageCount();
+          pageIndex++
         ) {
-          /*
-           * Cover the old text.
-           *
-           * The extra padding helps
-           * hide antialiased edges.
-           */
-          const padding = 1.5
+          const pageNumber =
+            pageIndex + 1
 
-          page.drawRectangle({
-            x:
-              edit.pdfX -
-              padding,
-
-            y:
-              edit.pdfY -
-              padding,
-
-            width:
-              edit.pdfWidth +
-              padding * 2,
-
-            height:
-              edit.pdfHeight +
-              padding * 2,
-
-            color: rgb(
-              1,
-              1,
-              1,
-            ),
-          })
-
-          /*
-           * Draw the replacement.
-           *
-           * PDF text coordinates use
-           * the baseline, so pdfY is
-           * appropriate here.
-           */
-          if (
-            edit.replacementText
-              .length > 0
-          ) {
-            page.drawText(
-              edit.replacementText,
-              {
-                x:
-                  edit.pdfX,
-
-                y:
-                  edit.pdfY,
-
-                size:
-                  Math.max(
-                    edit.pdfFontSize,
-                    1,
-                  ),
-
-                font:
-                  replacementFont,
-
-                color: rgb(
-                  0,
-                  0,
-                  0,
-                ),
-              },
+          const page =
+            outputPdf.getPage(
+              pageIndex,
             )
+
+          const pageEdits =
+            edits.filter(
+              (edit) =>
+                edit.pageNumber ===
+                pageNumber,
+            )
+
+          for (
+            const edit
+            of pageEdits
+          ) {
+            /*
+             * Cover the old text.
+             *
+             * The extra padding helps
+             * hide antialiased edges.
+             */
+            const padding = 1.5
+
+            page.drawRectangle({
+              x:
+                edit.pdfX -
+                padding,
+
+              y:
+                edit.pdfY -
+                padding,
+
+              width:
+                edit.pdfWidth +
+                padding * 2,
+
+              height:
+                edit.pdfHeight +
+                padding * 2,
+
+              color: rgb(
+                1,
+                1,
+                1,
+              ),
+            })
+
+            /*
+             * Draw the replacement.
+             *
+             * PDF text coordinates use
+             * the baseline, so pdfY is
+             * appropriate here.
+             */
+            if (
+              edit.replacementText
+                .length > 0
+            ) {
+              page.drawText(
+                edit.replacementText,
+                {
+                  x:
+                    edit.pdfX,
+
+                  y:
+                    edit.pdfY,
+
+                  size:
+                    Math.max(
+                      edit.pdfFontSize,
+                      1,
+                    ),
+
+                  font:
+                    replacementFont,
+
+                  color: rgb(
+                    0,
+                    0,
+                    0,
+                  ),
+                },
+              )
+            }
           }
         }
-      }
 
-      const outputBytes =
-        await outputPdf.save()
-
-      const blob =
-        new Blob(
-          [
-            outputBytes as
-              BlobPart,
-          ],
-          {
-            type:
-              'application/pdf',
-          },
-        )
-
-      const originalName =
-        file.name.replace(
-          /\.pdf$/i,
-          '',
-        )
-
-      const suggestedName =
-        `${originalName}-edited.pdf`
-
-      if (
-        window.showSaveFilePicker
-      ) {
-        const fileHandle =
-          await window.showSaveFilePicker(
-            {
-              suggestedName,
-
-              types: [
-                {
-                  description:
-                    'PDF Document',
-
-                  accept: {
-                    'application/pdf':
-                      ['.pdf'],
-                  },
-                },
-              ],
-            },
-          )
-
-        const writable =
-          await fileHandle.createWritable()
-
-        await writable.write(
-          blob,
-        )
-
-        await writable.close()
-      } else {
-        const url =
-          URL.createObjectURL(
-            blob,
-          )
-
-        const link =
-          document.createElement(
-            'a',
-          )
-
-        link.href = url
-
-        link.download =
-          suggestedName
-
-        link.click()
-
-        URL.revokeObjectURL(
-          url,
-        )
-      }
-    } catch (error) {
-      /*
-       * Closing the Save As dialog
-       * also lands here in some
-       * browsers, which is harmless.
-       */
-      console.error(
-        'Unable to save PDF:',
-        error,
-      )
+        return outputPdf.save()
+      })
     } finally {
       setIsSaving(false)
     }
@@ -785,16 +604,7 @@ export default function EditPage() {
                 isLoading
               }
               hidden
-              onChange={(
-                event,
-              ) =>
-                handleOpenPdf(
-                  event
-                    .target
-                    .files?.[0] ??
-                    null,
-                )
-              }
+              onChange={handleOpenPdf}
             />
           </label>
         </div>
@@ -818,7 +628,7 @@ export default function EditPage() {
           </h2>
 
           <p>
-            {file?.name}
+            {file?.name}{source?.encrypted && ' · Exports unencrypted'}
           </p>
         </div>
 
@@ -853,10 +663,10 @@ export default function EditPage() {
             type="button"
             className="save-edit-button"
             disabled={
-              edits.length === 0 ||
+              edits.length === 0 || isLoading ||
               isSaving
             }
-            onClick={savePdf}
+            onClick={saveEdits}
           >
             {isSaving
               ? 'Saving...'
@@ -864,22 +674,14 @@ export default function EditPage() {
           </button>
 
           <label className="editor-button">
-            Open Another PDF
+            {isLoading ? 'Opening...' : 'Open Another PDF'}
 
             <input
               type="file"
               accept="application/pdf"
+              disabled={isLoading || isSaving}
               hidden
-              onChange={(
-                event,
-              ) =>
-                handleOpenPdf(
-                  event
-                    .target
-                    .files?.[0] ??
-                    null,
-                )
-              }
+              onChange={handleOpenPdf}
             />
           </label>
         </div>
@@ -907,6 +709,8 @@ export default function EditPage() {
                       : 'editor-thumbnail'
                   }
                   onClick={() => {
+                    if (selectedPage === thumbnail.pageNumber) return
+                    setTextRegions([])
                     setSelectedPage(
                       thumbnail.pageNumber,
                     )

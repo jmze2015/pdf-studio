@@ -19,7 +19,7 @@ export function usePdfAccess() {
 
   const dialog = access && (
     <dialog
-      className="text-edit-dialog pdf-access"
+      className="pdf-access"
       ref={element => { element?.showModal() }}
       aria-labelledby="access-title"
       onCancel={() => finish(null)}
@@ -29,7 +29,7 @@ export function usePdfAccess() {
         const password = new FormData(event.currentTarget).get('password')
         finish(String(password ?? ''))
       }}>
-        <h3 id="access-title">Encrypted PDF</h3>
+        <h2 id="access-title">Encrypted PDF</h2>
         <strong>{access.name}</strong>
         <p>
           Only continue if you have permission to modify this document.
@@ -42,9 +42,9 @@ export function usePdfAccess() {
             <input type="password" name="password" autoComplete="off" autoFocus required />
           </label>
         )}
-        <div className="text-edit-actions">
-          <button type="button" className="editor-button" onClick={() => finish(null)}>Cancel</button>
-          <button type="submit" className="apply-edit-button">Open PDF</button>
+        <div className="dialog-actions">
+          <button type="button" className="secondary" onClick={() => finish(null)}>Cancel</button>
+          <button type="submit" className="primary">Open PDF</button>
         </div>
       </form>
     </dialog>

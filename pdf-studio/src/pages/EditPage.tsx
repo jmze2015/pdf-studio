@@ -4,6 +4,8 @@ import {
   useState,
 } from 'react'
 
+import { Download, Eye, EyeOff, FolderOpen, Minus, Plus, X } from 'lucide-react'
+import { FileButton, StartWorkspace } from '../Studio'
 import * as pdfjsLib from 'pdfjs-dist'
 
 import { StandardFonts, rgb } from 'pdf-lib'
@@ -60,12 +62,15 @@ type TextEdit = {
 }
 
 type EditPageProps = {
+  active: boolean
+  isSaving: boolean
+  setIsSaving: (saving: boolean) => void
   request: RequestAccess
   isLoading: boolean
   setIsLoading: (loading: boolean) => void
 }
 
-export default function EditPage({ request, isLoading, setIsLoading }: EditPageProps) {
+export default function EditPage({ active, request, isLoading, setIsLoading, isSaving, setIsSaving }: EditPageProps) {
   const [source, setSource] = useState<{
     file: File
     pdf: pdfjsLib.PDFDocumentProxy
@@ -88,8 +93,10 @@ export default function EditPage({ request, isLoading, setIsLoading }: EditPageP
   const [showTextRegions, setShowTextRegions] =
     useState(true)
 
-  const [isSaving, setIsSaving] =
-    useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [available, setAvailable] = useState(0)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
 
   const [pageWidth, setPageWidth] =
     useState(0)
@@ -117,22 +124,32 @@ export default function EditPage({ request, isLoading, setIsLoading }: EditPageP
    */
   const editorScale = 1.35
 
-  const handleOpenPdf = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = event.target.files?.[0]
-    event.target.value = ''
+  const handleOpenPdf = async (files: File[]) => {
+    if (files.length > 1) {
+      alert('Open one file at a time in Edit PDF.')
+      return
+    }
+    const selectedFile = files[0]
     if (!selectedFile || isLoading || isSaving) return
     setIsLoading(true)
     try {
       const opened = await openPdf(selectedFile, request)
       if (!opened) return
+      let previews: PageThumbnail[]
       // Keep the previous document and edits intact until every preview succeeds.
       try {
         const images = await renderThumbnails(opened.pdf, 0.22)
-        setThumbnails(images.map((imageUrl, index) => ({ pageNumber: index + 1, imageUrl })))
+        previews = images.map((imageUrl, index) => ({ pageNumber: index + 1, imageUrl }))
       } catch (error) {
         await opened.pdf.loadingTask.destroy()
         throw error
       }
+      if (edits.length && !confirm('Opening this PDF will replace your current edits. Continue?')) {
+        await opened.pdf.loadingTask.destroy()
+        return
+      }
+      setZoom(1)
+      setThumbnails(previews)
       setSource(opened)
       setSelectedPage(1)
       setTextRegions([])
@@ -147,7 +164,24 @@ export default function EditPage({ request, isLoading, setIsLoading }: EditPageP
   }
 
   useEffect(() => {
-    if (!pdfDocument) return
+    const container = scrollRef.current
+    if (!active || !container) return
+    const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect.width))
+    observer.observe(container)
+    container.scrollTo(0, 0)
+    return () => observer.disconnect()
+  }, [active, pdfDocument, selectedPage])
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog || !selectedRegion) return
+    dialog.showModal()
+    dialog.querySelector('textarea')?.select()
+    return () => dialog.close()
+  }, [selectedRegion])
+
+  useEffect(() => {
+    if (!pdfDocument || !active) return
 
     let cancelled = false
     let rendering: pdfjsLib.RenderTask | undefined
@@ -328,10 +362,7 @@ export default function EditPage({ request, isLoading, setIsLoading }: EditPageP
       cancelled = true
       rendering?.cancel()
     }
-  }, [
-    pdfDocument,
-    selectedPage,
-  ])
+  }, [active, pdfDocument, selectedPage])
 
   const findEdit = (
     regionId: string,
@@ -579,410 +610,115 @@ export default function EditPage({ request, isLoading, setIsLoading }: EditPageP
     }
   }
 
-  if (!pdfDocument) {
-    return (
-      <section className="edit-page">
-        <div className="edit-empty-state">
-          <h2>
-            Edit PDF
-          </h2>
+  // Keep the editor state alive when the user visits Organize & Combine.
+  if (!active) return null
+  const busy = isLoading || isSaving
+  if (!pdfDocument) return <StartWorkspace edit busy={busy} onFiles={handleOpenPdf} />
 
-          <p>
-            Open a PDF to edit
-            its existing text.
-          </p>
-
-          <label className="add-button">
-            {isLoading
-              ? 'Opening...'
-              : 'Open PDF'}
-
-            <input
-              type="file"
-              accept="application/pdf"
-              disabled={
-                isLoading
-              }
-              hidden
-              onChange={handleOpenPdf}
-            />
-          </label>
-        </div>
-      </section>
-    )
-  }
-
-  const currentPageEdits =
-    edits.filter(
-      (edit) =>
-        edit.pageNumber ===
-        selectedPage,
-    )
+  // Scale the preview and its hit targets together. Export stays in PDF coordinates.
+  const scale = (pageWidth ? Math.min(1, available / pageWidth) : 1) * zoom
 
   return (
     <section className="edit-page">
-      <header className="editor-header">
+      <header className="workspace-header">
         <div>
-          <h2>
-            Edit PDF
-          </h2>
-
-          <p>
-            {file?.name}{source?.encrypted && ' · Exports unencrypted'}
+          <h1>Edit PDF</h1>
+          <p className="file-name">{file?.name}
+            {source?.encrypted && <small>Exports unencrypted</small>}
           </p>
         </div>
-
-        <div className="editor-actions">
-          <span className="edit-counter">
-            {edits.length}{' '}
-            {edits.length === 1
-              ? 'edit'
-              : 'edits'}
-          </span>
-
-          <button
-            type="button"
-            className={
-              showTextRegions
-                ? 'editor-button active'
-                : 'editor-button'
-            }
-            onClick={() =>
-              setShowTextRegions(
-                (current) =>
-                  !current,
-              )
-            }
-          >
-            {showTextRegions
-              ? 'Hide Text Regions'
-              : 'Show Text Regions'}
+        <div className="actions">
+          <span className="edit-counter" role="status">{edits.length} {edits.length === 1 ? 'edit' : 'edits'}</span>
+          <FileButton className="secondary" disabled={busy} onFiles={handleOpenPdf}>
+            <FolderOpen /> {isLoading ? 'Opening…' : 'Open another PDF'}
+          </FileButton>
+          <button className="primary" disabled={!edits.length || busy} onClick={saveEdits}>
+            <Download /> {isSaving ? 'Saving…' : 'Save PDF'}
           </button>
-
-          <button
-            type="button"
-            className="save-edit-button"
-            disabled={
-              edits.length === 0 || isLoading ||
-              isSaving
-            }
-            onClick={saveEdits}
-          >
-            {isSaving
-              ? 'Saving...'
-              : 'Save PDF'}
-          </button>
-
-          <label className="editor-button">
-            {isLoading ? 'Opening...' : 'Open Another PDF'}
-
-            <input
-              type="file"
-              accept="application/pdf"
-              disabled={isLoading || isSaving}
-              hidden
-              onChange={handleOpenPdf}
-            />
-          </label>
         </div>
       </header>
 
       <div className="editor-layout">
-        <aside className="editor-sidebar">
-          <div className="sidebar-heading">
-            Pages
-          </div>
-
+        <aside aria-label="Pages">
+          <h2>Pages <span>{pdfDocument.numPages}</span></h2>
           <div className="editor-thumbnails">
-            {thumbnails.map(
-              (thumbnail) => (
-                <button
-                  type="button"
-                  key={
-                    thumbnail
-                      .pageNumber
-                  }
-                  className={
-                    selectedPage ===
-                    thumbnail.pageNumber
-                      ? 'editor-thumbnail selected'
-                      : 'editor-thumbnail'
-                  }
-                  onClick={() => {
-                    if (selectedPage === thumbnail.pageNumber) return
-                    setTextRegions([])
-                    setSelectedPage(
-                      thumbnail.pageNumber,
-                    )
-
-                    setSelectedRegion(
-                      null,
-                    )
-                  }}
-                >
-                  <img
-                    src={
-                      thumbnail
-                        .imageUrl
-                    }
-                    alt={`Page ${thumbnail.pageNumber}`}
-                  />
-
-                  <span>
-                    Page{' '}
-                    {
-                      thumbnail
-                        .pageNumber
-                    }
-                  </span>
-                </button>
-              ),
-            )}
+            {thumbnails.map(({ pageNumber, imageUrl }) => (
+              <button key={pageNumber} className="editor-thumbnail"
+                aria-current={selectedPage === pageNumber ? 'page' : undefined}
+                onClick={() => {
+                  if (selectedPage === pageNumber) return
+                  setTextRegions([])
+                  setSelectedPage(pageNumber)
+                }}>
+                <img src={imageUrl} alt="" />
+                Page {pageNumber}
+              </button>
+            ))}
           </div>
         </aside>
-
-        <main className="editor-workspace">
+        <section className="editor-workspace" aria-label="PDF preview">
           <div className="editor-toolbar">
-            <span>
-              Page {selectedPage}
-              {' '}of{' '}
-              {pdfDocument.numPages}
+            <span className="text-count" role="status">
+              Page {selectedPage} of {pdfDocument.numPages} · {textRegions.length} text areas
             </span>
-
-            <span className="text-count">
-              {textRegions.length}
-              {' '}text regions
-              {' • '}
-              {
-                currentPageEdits
-                  .length
-              }
-              {' '}edited
-            </span>
+            <button className="toggle-text" aria-pressed={showTextRegions}
+              onClick={() => setShowTextRegions(value => !value)}>
+              {showTextRegions ? <Eye /> : <EyeOff />} Text areas
+            </button>
+            <div className="zoom">
+              <button className="icon-button" aria-label="Zoom out" disabled={zoom <= 0.5}
+                onClick={() => setZoom(value => value - 0.25)}><Minus /></button>
+              <button onClick={() => setZoom(1)} title="Reset zoom" aria-label={`Reset zoom, currently ${zoom * 100}%`}>
+                {zoom * 100}%
+              </button>
+              <button className="icon-button" aria-label="Zoom in" disabled={zoom >= 3}
+                onClick={() => setZoom(value => value + 0.25)}><Plus /></button>
+            </div>
           </div>
-
-          <div className="page-stage-scroll">
-            <div
-              className="page-stage"
-              style={{
-                width:
-                  pageWidth,
-
-                height:
-                  pageHeight,
-              }}
-            >
-              <canvas
-                ref={canvasRef}
-                className="editor-canvas"
-              />
-
-              <div className="text-region-layer">
-                {textRegions.map(
-                  (region) => {
-                    const edit =
-                      findEdit(
-                        region.id,
-                      )
-
-                    return (
-                      <button
-                        type="button"
-                        key={
-                          region.id
-                        }
-                        title={
-                          edit
-                            ? edit.replacementText
-                            : region.text
-                        }
-                        className={
-                          edit
-                            ? 'text-region edited'
-                            : showTextRegions
-                              ? 'text-region'
-                              : 'text-region hidden-region'
-                        }
-                        style={{
-                          left:
-                            region.x,
-
-                          top:
-                            region.y,
-
-                          width:
-                            region.width,
-
-                          height:
-                            region.height,
-                        }}
-                        onClick={() =>
-                          openTextEditor(
-                            region,
-                          )
-                        }
-                      >
-                        {edit && (
-                          <span
-                            className="replacement-preview"
-                            style={{
-                              fontSize:
-                                region.fontSize,
-                            }}
-                          >
-                            {
-                              edit.replacementText
-                            }
-                          </span>
-                        )}
-                      </button>
-                    )
-                  },
-                )}
+          <div ref={scrollRef} className="page-stage-scroll" tabIndex={0} aria-label="Page preview" role="region">
+            <div className="paper" style={{ width: pageWidth * scale, height: pageHeight * scale }}>
+              <div className="page-stage" style={{ width: pageWidth, height: pageHeight, transform: `scale(${scale})` }}>
+                <canvas ref={canvasRef} aria-hidden="true" />
+                {textRegions.map(region => {
+                  const edit = findEdit(region.id)
+                  const text = edit?.replacementText ?? region.text
+                  return (
+                    <button key={region.id} title={text} aria-label={`Edit text: ${text || 'empty replacement'}`}
+                      className={`text-region ${edit ? 'edited' : showTextRegions ? '' : 'hidden-region'}`}
+                      style={{ left: region.x, top: region.y, width: region.width, height: region.height }}
+                      onClick={() => openTextEditor(region)}>
+                      {edit && <span className="replacement-preview" style={{ fontSize: region.fontSize }}>{text}</span>}
+                    </button>
+                  )
+                })}
               </div>
             </div>
           </div>
-        </main>
+        </section>
       </div>
 
       {selectedRegion && (
-        <div
-          className="text-edit-backdrop"
-          onMouseDown={(
-            event,
-          ) => {
-            if (
-              event.target ===
-              event.currentTarget
-            ) {
-              cancelTextEdit()
-            }
-          }}
-        >
-          <div className="text-edit-dialog">
-            <div className="text-edit-heading">
-              <div>
-                <h3>
-                  Edit Text
-                </h3>
-
-                <span>
-                  Page{' '}
-                  {
-                    selectedRegion
-                      .pageNumber
-                  }
-                </span>
-              </div>
-
-              <button
-                type="button"
-                className="dialog-close"
-                onClick={
-                  cancelTextEdit
-                }
-              >
-                ×
-              </button>
-            </div>
-
-            <label className="text-edit-label">
-              Original
-            </label>
-
-            <div className="original-text-preview">
-              {
-                selectedRegion
-                  .text
-              }
-            </div>
-
-            <label
-              className="text-edit-label"
-              htmlFor="replacement-text"
-            >
-              Replacement
-            </label>
-
-            <textarea
-              id="replacement-text"
-              className="text-edit-input"
-              autoFocus
-              value={editValue}
-              onChange={(
-                event,
-              ) =>
-                setEditValue(
-                  event.target
-                    .value,
-                )
-              }
-              onKeyDown={(
-                event,
-              ) => {
-                if (
-                  event.key ===
-                  'Escape'
-                ) {
-                  cancelTextEdit()
-                }
-
-                if (
-                  event.key ===
-                    'Enter' &&
-                  (event.ctrlKey ||
-                    event.metaKey)
-                ) {
-                  applyTextEdit()
-                }
-              }}
-            />
-
-            <div className="text-edit-help">
-              Ctrl + Enter to apply
-            </div>
-
-            <div className="text-edit-actions">
-              {findEdit(
-                selectedRegion.id,
-              ) && (
-                <button
-                  type="button"
-                  className="remove-edit-button"
-                  onClick={() =>
-                    removeEdit(
-                      selectedRegion.id,
-                    )
-                  }
-                >
-                  Restore Original
-                </button>
-              )}
-
-              <div className="text-edit-actions-right">
-                <button
-                  type="button"
-                  className="editor-button"
-                  onClick={
-                    cancelTextEdit
-                  }
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="button"
-                  className="apply-edit-button"
-                  onClick={
-                    applyTextEdit
-                  }
-                >
-                  Apply
-                </button>
-              </div>
-            </div>
+        <dialog ref={dialogRef} aria-labelledby="edit-heading" onCancel={cancelTextEdit}>
+          <div className="dialog-heading">
+            <h2 id="edit-heading">Edit text</h2>
+            <button className="icon-button" aria-label="Close editor" onClick={cancelTextEdit}><X /></button>
           </div>
-        </div>
+          <p className="text-label">Original · Page {selectedPage}</p>
+          <div className="original-text-preview">{selectedRegion.text}</div>
+          <label htmlFor="replacement-text">Replacement</label>
+          <textarea id="replacement-text" value={editValue} onChange={event => setEditValue(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) applyTextEdit()
+            }} />
+          <p className="edit-help">The original text stays in the PDF. Avoid using edits to hide sensitive information.</p>
+          <div className="dialog-actions">
+            {findEdit(selectedRegion.id) && (
+              <button className="restore" onClick={() => removeEdit(selectedRegion.id)}>Restore original</button>
+            )}
+            <button className="secondary" onClick={cancelTextEdit}>Cancel</button>
+            <button className="primary" onClick={applyTextEdit}>Apply</button>
+          </div>
+        </dialog>
       )}
     </section>
   )

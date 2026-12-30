@@ -3,10 +3,13 @@ import { loadForExport, openPdf, pdfMessage, thumbnails } from './pdf'
 import { savePdf } from './savePdf'
 import { usePdfAccess } from './usePdfAccess'
 import { PDFDocument } from 'pdf-lib'
+import { ArrowLeft, ArrowRight, ChevronDown, Download, FileText, GripVertical, Plus, Trash2, X } from 'lucide-react'
+import { DropZone, FileButton, StartWorkspace, StudioHeader } from './Studio'
 import EditPage from './pages/EditPage'
 
 import {
   DndContext,
+  KeyboardSensor, MouseSensor, TouchSensor, useSensors, useSensor,
   closestCenter,
   useDroppable,
   type DragEndEvent,
@@ -15,6 +18,7 @@ import {
 import {
   SortableContext,
   arrayMove,
+  sortableKeyboardCoordinates,
   rectSortingStrategy,
   useSortable,
 } from '@dnd-kit/sortable'
@@ -36,15 +40,14 @@ type PdfFileItem = {
   pages: PdfPage[]
 }
 
-type SortablePageProps = {
-  page: PdfPage
+type PageActions = {
   onDelete: (pageId: string) => void
+  onMove: (pageId: string, direction: -1 | 1) => void
+  first?: string
+  last?: string
 }
 
-function SortablePage({
-  page,
-  onDelete,
-}: SortablePageProps) {
+function SortablePage({ page, onDelete, onMove, first, last }: PageActions & { page: PdfPage }) {
   const {
     attributes,
     listeners,
@@ -63,57 +66,27 @@ function SortablePage({
     opacity: isDragging ? 0.4 : 1,
   }
 
+  const label = `page ${page.originalPageIndex + 1}`
   return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      className="page-card"
-    >
-      <button
-        className="page-delete-button"
-        type="button"
-        title="Remove page"
-        aria-label={`Remove page ${page.originalPageIndex + 1}`}
-        onPointerDown={(event) => {
-          event.stopPropagation()
-        }}
-        onClick={(event) => {
-          event.stopPropagation()
-          onDelete(page.id)
-        }}
-      >
-        ×
-      </button>
-
-      <div
-        ref={setActivatorNodeRef}
-        className="page-drag-surface"
-        {...attributes}
-        {...listeners}
-      >
-        <img
-          src={page.thumbnail}
-          alt={`Page ${page.originalPageIndex + 1}`}
-          draggable={false}
-        />
-
-        <span>
-          Page {page.originalPageIndex + 1}
-        </span>
+    <div ref={setNodeRef} style={style} className="page-card">
+      <div ref={setActivatorNodeRef} className="page-drag-surface"
+        {...attributes} {...listeners} aria-label={`Reorder ${label}`}>
+        <img src={page.thumbnail} alt="" draggable={false} />
+        <span><GripVertical /> Page {page.originalPageIndex + 1}</span>
+      </div>
+      <div className="page-controls">
+        <button className="icon-button" aria-label={`Move ${label} earlier`} title="Move earlier"
+          disabled={page.id === first} onClick={() => onMove(page.id, -1)}><ArrowLeft /></button>
+        <button className="icon-button" aria-label={`Move ${label} later`} title="Move later"
+          disabled={page.id === last} onClick={() => onMove(page.id, 1)}><ArrowRight /></button>
+        <button className="icon-button danger" aria-label={`Remove ${label}`} title="Remove page"
+          onClick={() => onDelete(page.id)}><Trash2 /></button>
       </div>
     </div>
   )
 }
 
-type PdfPageAreaProps = {
-  pdf: PdfFileItem
-  onDelete: (pageId: string) => void
-}
-
-function PdfPageArea({
-  pdf,
-  onDelete,
-}: PdfPageAreaProps) {
+function PdfPageArea({ pdf, ...actions }: PageActions & { pdf: PdfFileItem }) {
   const { setNodeRef, isOver } = useDroppable({
     id: `container-${pdf.id}`,
   })
@@ -135,7 +108,7 @@ function PdfPageArea({
           <SortablePage
             key={page.id}
             page={page}
-            onDelete={onDelete}
+            {...actions}
           />
         ))}
 
@@ -159,14 +132,23 @@ export default function App() {
   const [isOpening, setIsOpening] = useState(false)
   const { request, dialog } = usePdfAccess()
 
-  const handleFiles = async (files: FileList | null) => {
-    if (!files || isOpening || isExporting) return
+  const sensors = useSensors(
+    useSensor(MouseSensor),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+  const [message, setMessage] = useState('')
+  const busy = isOpening || isExporting
 
+  const handleFiles = async (files: File[]) => {
+    if (!files.length || busy) return
+
+    setMessage('')
     setIsOpening(true)
     const loadedFiles: PdfFileItem[] = []
     const failures: string[] = []
     try {
-      for (const input of Array.from(files)) {
+      for (const input of files) {
         try {
           const opened = await openPdf(input, request)
           if (!opened) continue
@@ -337,6 +319,7 @@ export default function App() {
   }
 
   const deletePage = (pageId: string) => {
+    setMessage('Page removed.')
     setPdfFiles((current) =>
       current.map((pdf) => ({
         ...pdf,
@@ -347,10 +330,23 @@ export default function App() {
     )
   }
 
-  const totalPages = pdfFiles.reduce(
-    (total, pdf) => total + pdf.pages.length,
-    0,
-  )
+  const pages = pdfFiles.flatMap(pdf => pdf.pages)
+  const totalPages = pages.length
+
+  // Swap adjacent positions in export order, including across file boundaries.
+  const movePage = (pageId: string, direction: -1 | 1) => {
+    const index = pages.findIndex(page => page.id === pageId)
+    const target = index + direction
+    if (index < 0 || !pages[target]) return
+    const ordered = arrayMove(pages, index, target)
+    let offset = 0
+    setPdfFiles(pdfFiles.map(pdf => {
+      const group = ordered.slice(offset, offset + pdf.pages.length)
+      offset += group.length
+      return { ...pdf, pages: group }
+    }))
+    setMessage(`Moved to position ${target + 1} of ${totalPages}.`)
+  }
 
   const exportCombinedPdf = async () => {
     if (totalPages === 0 || isExporting) {
@@ -382,152 +378,65 @@ export default function App() {
     }
   }
 
-return (
-  <main className="app-shell">
-    {dialog}
-    <nav className="workspace-nav">
-      <button
-        type="button"
-        className={
-          workspace === 'organize'
-            ? 'workspace-tab active'
-            : 'workspace-tab'
-        }
-        disabled={isOpening || isExporting}
-        onClick={() => setWorkspace('organize')}
-      >
-        Organize & Combine
-      </button>
-
-      <button
-        type="button"
-        className={
-          workspace === 'edit'
-            ? 'workspace-tab active'
-            : 'workspace-tab'
-        }
-        disabled={isOpening || isExporting}
-        onClick={() => setWorkspace('edit')}
-      >
-        Edit PDF
-      </button>
-    </nav>
-
-    {workspace === 'edit' ? (
-      <EditPage request={request} isLoading={isOpening} setIsLoading={setIsOpening} />
-    ) : (
-      <>
-        <header className="app-header">
-          <div>
-            <h1>PDF Studio</h1>
-
-            <p>
-              Organize and combine PDFs directly in your browser.
-            </p>
-          </div>
-
-          <div className="header-actions">
-            <label className="add-button">
-              {isOpening ? 'Opening...' : 'Add PDFs'}
-
-              <input
-                type="file"
-                accept="application/pdf"
-                multiple
-                disabled={isOpening || isExporting}
-                onChange={event => {
-                  void handleFiles(event.target.files)
-                  event.target.value = ''
-                }}
-                hidden
-              />
-            </label>
-
-            <button
-              type="button"
-              className="export-button"
-              disabled={
-                totalPages === 0 || isOpening ||
-                isExporting
-              }
-              onClick={exportCombinedPdf}
-            >
-              {isExporting
-                ? 'Exporting...'
-                : `Export PDF (${totalPages})`}
-            </button>
-          </div>
-        </header>
-
-        <section
-          className="drop-zone"
-          onDragOver={(event) =>
-            event.preventDefault()
-          }
-          onDrop={(event) => {
-            event.preventDefault()
-            handleFiles(event.dataTransfer.files)
-          }}
-        >
-          <strong>Drop PDFs here</strong>
-
-          <span>
-            or click “Add PDFs”
-          </span>
-        </section>
-
-        <DndContext
-          collisionDetection={closestCenter}
-          onDragEnd={handleDragEnd}
-        >
-          <section className="file-list">
-            {pdfFiles.map((pdf) => (
-              <article
-                key={pdf.id}
-                className="pdf-card"
-              >
-                <button
-                  className="pdf-header"
-                  onClick={() =>
-                    toggleExpanded(pdf.id)
-                  }
-                >
-                  <span>
-                    {pdf.expanded
-                      ? '▼'
-                      : '▶'}
-                  </span>
-
-                  <span className="file-name">
-                    {pdf.file.name}{pdf.encrypted && ' · Exports unencrypted'}
-                  </span>
-
-                  <span className="page-count">
-                    {pdf.pages.length}{' '}
-                    {pdf.pages.length === 1
-                      ? 'page'
-                      : 'pages'}
-                  </span>
-                </button>
-
-                {pdf.expanded && (
-                  <PdfPageArea
-                    pdf={pdf}
-                    onDelete={deletePage}
-                  />
-                )}
-              </article>
-            ))}
-
-            {pdfFiles.length === 0 && (
-              <div className="empty-state">
-                No PDFs loaded yet.
+  return (
+    <>
+      {dialog}
+      <StudioHeader workspace={workspace} onChange={setWorkspace} busy={busy} />
+      <main className="app-shell">
+        <EditPage active={workspace === 'edit'} request={request}
+          isLoading={isOpening} setIsLoading={setIsOpening}
+          isSaving={isExporting} setIsSaving={setIsExporting} />
+        {workspace === 'organize' && (pdfFiles.length === 0 ? (
+          <StartWorkspace busy={busy} onFiles={handleFiles} />
+        ) : (
+          <section className="organizer">
+            <header className="workspace-header">
+              <div>
+                <h1>Organize &amp; Combine</h1>
+                <p role="status">
+                  {pdfFiles.length} {pdfFiles.length === 1 ? 'file' : 'files'} · {totalPages} {totalPages === 1 ? 'page' : 'pages'}
+                  <span className="sr-only">{message}</span>
+                </p>
               </div>
-            )}
+              <div className="actions">
+                <FileButton className="secondary" multiple disabled={busy} onFiles={handleFiles}>
+                  <Plus /> {isOpening ? 'Opening…' : 'Add PDFs'}
+                </FileButton>
+                <button className="primary export-button" disabled={!totalPages || busy} onClick={exportCombinedPdf}>
+                  <Download /> {isExporting ? 'Exporting…' : `Export PDF (${totalPages})`}
+                </button>
+              </div>
+            </header>
+            <DropZone compact disabled={busy} onFiles={handleFiles}>
+              <Plus /> Drop more PDFs here
+            </DropZone>
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+              <div className="file-list">
+                {pdfFiles.map(pdf => (
+                  <article key={pdf.id} className="pdf-card" aria-label={pdf.file.name}>
+                    <div className="file-row">
+                      <button className="pdf-header" aria-expanded={pdf.expanded} onClick={() => toggleExpanded(pdf.id)}>
+                        <FileText />
+                        <span className="file-name">{pdf.file.name}
+                          {pdf.encrypted && <small>Exports unencrypted</small>}
+                        </span>
+                        <span className="page-count">{pdf.pages.length} {pdf.pages.length === 1 ? 'page' : 'pages'}</span>
+                        <ChevronDown />
+                      </button>
+                    </div>
+                    {pdf.expanded && <PdfPageArea pdf={pdf} onDelete={deletePage} onMove={movePage}
+                      first={pages[0]?.id} last={pages.at(-1)?.id} />}
+                  </article>
+                ))}
+              </div>
+            </DndContext>
+            <button className="clear" disabled={busy} onClick={() => {
+              if (totalPages && !confirm('Clear all files and the current page order?')) return
+              setPdfFiles([])
+            }}><X /> Clear all files</button>
           </section>
-        </DndContext>
-      </>
-    )}
-  </main>
-)
+        ))}
+      </main>
+    </>
+  )
 }

@@ -13,6 +13,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body, h1, h2, h3, p { margin: 0; }
 button, input, textarea { font: inherit; color: inherit; }
 button {
@@ -239,7 +240,20 @@ nav button[aria-pressed=true]::after {
 .editor-thumbnail:hover { background: #f4f5f8; }
 .editor-thumbnail[aria-current] { background: var(--tint); border-color: var(--red); color: #b02320; }
 .editor-toolbar { justify-content: space-between; }
-.toggle-text { font-size: 14px; min-height: 40px; padding: 0 10px; border-radius: 8px; margin-left: auto; }
+.view-mode, .toggle-text {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  font-size: 14px; min-height: 40px; padding: 0 10px; border-radius: 8px;
+}
+.view-mode { margin-left: auto; }
+.view-mode:hover, .toggle-text:hover { background: #edf0f5; }
+.text-list { overflow-y: auto; padding: 10px 18px; }
+.text-list button {
+  width: 100%; min-height: 48px; padding: 12px; text-align: left; font-weight: 500;
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  border-bottom: 1px solid var(--line); overflow-wrap: anywhere;
+}
+.text-list small { color: #214ba4; font-weight: 600; flex: none; }
+.text-list button:hover { background: #f5f7fb; }
 .toggle-text[aria-pressed=true] { background: #edf3ff; color: #214ba4; }
 .zoom button { width: 40px; height: 40px; font-size: 14px; }
 .zoom button:nth-child(2) { width: 58px; }
@@ -254,10 +268,11 @@ nav button[aria-pressed=true]::after {
 .paper { position: relative; margin-inline: auto; box-shadow: 0 3px 15px #15203d1a; overflow: clip; }
 .page-stage { position: absolute; inset: 0; transform-origin: top left; background: white; }
 canvas { display: block; width: 100%; height: 100%; }
-.text-region { position: absolute; border-radius: 2px; cursor: text; background: #2563eb13; box-shadow: 0 0 0 1px #3268cfa6; }
-.text-region.hidden-region { background: transparent; box-shadow: none; }
-.text-region:hover, .text-region:focus-visible { box-shadow: 0 0 0 2px #205ed7; background: #3268cf22; z-index: 2; }
-.text-region.edited { box-shadow: 0 0 0 2px #198160; background: white; z-index: 1; }
+.text-region { position: absolute; cursor: text; }
+.highlight { pointer-events: auto; position: absolute; z-index: 1; border-radius: 2px; background: #2563eb13; box-shadow: 0 0 0 1px #3268cfa6; }
+.text-region.hidden-region .highlight { background: transparent; box-shadow: none; }
+.text-region:hover .highlight, .text-region:focus-visible .highlight { box-shadow: 0 0 0 2px #205ed7; background: #3268cf22; z-index: 2; }
+.text-region.edited .highlight { box-shadow: 0 0 0 2px #198160; background: white; z-index: 1; }
 .replacement-preview {
   position: absolute; left: 0; bottom: 0;
   min-width: 100%; white-space: nowrap; text-align: left;
@@ -339,12 +354,18 @@ textarea { min-height: 94px; resize: vertical; }
   .page-stage-scroll { padding: 12px; }
   dialog { padding: 18px; }
 }
-@media (max-width: 540px) {
+@media (max-width: 540px), (min-width: 721px) and (max-width: 850px) {
   .text-count { width: 100%; }
-  .toggle-text { margin-left: 0; }
+  .view-mode { margin-left: 0; }
   .restore { width: 100%; text-align: left; }
 }
+@media (max-width: 960px) {
+  .toggle-text span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 @media (max-width: 360px) {
+  .view-mode { padding: 0 5px; font-size: 13px; }
+  .zoom button { width: 36px; }
+  .zoom button:nth-child(2) { width: 48px; }
   nav button { font-size: 13px; gap: 4px; }
   .actions svg { display: none; }
   .actions { gap: 6px; }

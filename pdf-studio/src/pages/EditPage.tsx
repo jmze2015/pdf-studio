@@ -1,10 +1,11 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react'
 
-import { Download, Eye, EyeOff, FolderOpen, Minus, Plus, X } from 'lucide-react'
+import { Download, Eye, EyeOff, FolderOpen, List, FileText, Minus, Plus, X } from 'lucide-react'
 import { FileButton, StartWorkspace } from '../Studio'
 import * as pdfjsLib from 'pdfjs-dist'
 
@@ -93,6 +94,8 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
   const [showTextRegions, setShowTextRegions] =
     useState(true)
 
+  const [listView, setListView] = useState(false)
+  const opener = useRef<HTMLButtonElement | null>(null)
   const [zoom, setZoom] = useState(1)
   const [available, setAvailable] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -138,7 +141,7 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
       let previews: PageThumbnail[]
       // Keep the previous document and edits intact until every preview succeeds.
       try {
-        const images = await renderThumbnails(opened.pdf, 0.22)
+        const images = await renderThumbnails(opened.pdf, 0.4)
         previews = images.map((imageUrl, index) => ({ pageNumber: index + 1, imageUrl }))
       } catch (error) {
         await opened.pdf.loadingTask.destroy()
@@ -148,6 +151,7 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
         await opened.pdf.loadingTask.destroy()
         return
       }
+      setListView(false)
       setZoom(1)
       setThumbnails(previews)
       setSource(opened)
@@ -172,9 +176,14 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
     return () => observer.disconnect()
   }, [active, pdfDocument, selectedPage])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current
-    if (!dialog || !selectedRegion) return
+    if (!selectedRegion) {
+      opener.current?.focus()
+      opener.current = null
+      return
+    }
+    if (!dialog) return
     dialog.showModal()
     dialog.querySelector('textarea')?.select()
     return () => dialog.close()
@@ -374,9 +383,8 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
     )
   }
 
-  const openTextEditor = (
-    region: TextRegion,
-  ) => {
+  const openTextEditor = (region: TextRegion, button: HTMLButtonElement) => {
+    opener.current = button
     const existingEdit =
       findEdit(region.id)
 
@@ -616,7 +624,7 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
   if (!pdfDocument) return <StartWorkspace edit busy={busy} onFiles={handleOpenPdf} />
 
   // Scale the preview and its hit targets together. Export stays in PDF coordinates.
-  const scale = (pageWidth ? Math.min(1, available / pageWidth) : 1) * zoom
+  const scale = (pageWidth && available ? Math.min(1, available / pageWidth) : 1) * zoom
 
   return (
     <section className="edit-page">
@@ -661,11 +669,15 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
             <span className="text-count" role="status">
               Page {selectedPage} of {pdfDocument.numPages} · {textRegions.length} text areas
             </span>
-            <button className="toggle-text" aria-pressed={showTextRegions}
-              onClick={() => setShowTextRegions(value => !value)}>
-              {showTextRegions ? <Eye /> : <EyeOff />} Text areas
+            <button className="view-mode" onClick={() => setListView(value => !value)}>
+              {listView ? <><FileText /> Page view</> : <><List /> Text list</>}
             </button>
-            <div className="zoom">
+            <button className="toggle-text" aria-pressed={showTextRegions} hidden={listView}
+              title={showTextRegions ? 'Hide text outlines' : 'Show text outlines'}
+              onClick={() => setShowTextRegions(value => !value)}>
+              {showTextRegions ? <Eye /> : <EyeOff />} <span>Outlines</span>
+            </button>
+            <div className="zoom" hidden={listView}>
               <button className="icon-button" aria-label="Zoom out" disabled={zoom <= 0.5}
                 onClick={() => setZoom(value => value - 0.25)}><Minus /></button>
               <button onClick={() => setZoom(1)} title="Reset zoom" aria-label={`Reset zoom, currently ${zoom * 100}%`}>
@@ -675,19 +687,41 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
                 onClick={() => setZoom(value => value + 0.25)}><Plus /></button>
             </div>
           </div>
-          <div ref={scrollRef} className="page-stage-scroll" tabIndex={0} aria-label="Page preview" role="region">
+          {listView && (
+            <div className="text-list">
+              {textRegions.length === 0 && <p>No selectable text on this page.</p>}
+              {textRegions.map(region => {
+                const edit = findEdit(region.id)
+                return (
+                  <button key={region.id} onClick={event => openTextEditor(region, event.currentTarget)}>
+                    <span>{edit ? edit.replacementText || '(Empty)' : region.text}</span>
+                    <small>{edit ? 'Edited' : 'Edit'}</small>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          <div hidden={listView} ref={scrollRef} className="page-stage-scroll" tabIndex={0} aria-label="Page preview" role="region">
             <div className="paper" style={{ width: pageWidth * scale, height: pageHeight * scale }}>
               <div className="page-stage" style={{ width: pageWidth, height: pageHeight, transform: `scale(${scale})` }}>
                 <canvas ref={canvasRef} aria-hidden="true" />
                 {textRegions.map(region => {
                   const edit = findEdit(region.id)
                   const text = edit?.replacementText ?? region.text
+                  // Keep the highlight aligned to the glyphs and expand only the
+                  // interactive area. The list provides separate targets in dense text.
+                  const width = Math.max(region.width, 26 / scale)
+                  const height = Math.max(region.height, 26 / scale)
+                  const dx = (width - region.width) / 2
+                  const dy = (height - region.height) / 2
                   return (
                     <button key={region.id} title={text} aria-label={`Edit text: ${text || 'empty replacement'}`}
                       className={`text-region ${edit ? 'edited' : showTextRegions ? '' : 'hidden-region'}`}
-                      style={{ left: region.x, top: region.y, width: region.width, height: region.height }}
-                      onClick={() => openTextEditor(region)}>
-                      {edit && <span className="replacement-preview" style={{ fontSize: region.fontSize }}>{text}</span>}
+                      style={{ left: region.x - dx, top: region.y - dy, width, height }}
+                      onClick={event => openTextEditor(region, event.currentTarget)}>
+                      <span className="highlight" style={{ inset: `${dy}px ${dx}px` }}>
+                        {edit && <span className="replacement-preview" style={{ fontSize: region.fontSize }}>{text}</span>}
+                      </span>
                     </button>
                   )
                 })}

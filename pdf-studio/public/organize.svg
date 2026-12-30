@@ -16,18 +16,18 @@
   </g>
   <path id="star" d="M0-8Q1-1 8 0Q1 1 0 8Q-1 1-8 0Q-1-1 0-8" fill="currentColor"/>
  </defs>
- <use href="#star" color="#ff9e8a" transform="translate(48 32)"/>
- <use href="#star" color="#ffb55d" transform="translate(241 92) scale(.85)"/>
- <use href="#star" color="#91b6f7" transform="translate(214 17) scale(.65)"/>
- <circle cx="29" cy="104" r="3" fill="#abc4fb"/><circle cx="251" cy="56" r="2.8" fill="#fac6ba"/>
- <g filter="url(#shadow)" transform="translate(78 27) rotate(-19) scale(.9)">
+ <use href="#star" color="#ff9e8a" transform="translate(36 27)"/>
+ <use href="#star" color="#ffb55d" transform="translate(248 97) scale(.85)"/>
+ <use href="#star" color="#91b6f7" transform="translate(202 10) scale(.65)"/>
+ <circle cx="29" cy="104" r="3" fill="#abc4fb"/><circle cx="268" cy="50" r="2.8" fill="#fac6ba"/>
+ <g filter="url(#shadow)" transform="translate(53 39) rotate(-19) scale(.9)">
   <use href="#page"/>
   <rect x="12" y="17" width="45" height="32" rx="4" fill="#d8e8ff"/>
   <path d="m12 41 13-12 11 10 6-4 15 10v4H16q-4 0-4-4z" fill="#80afff"/>
   <circle cx="42" cy="25" r="4" fill="white"/>
   <path d="M15 64h56M15 77h52M15 90h33" stroke="#c6d4ed" stroke-width="5" stroke-linecap="round"/>
  </g>
- <g filter="url(#shadow)" transform="translate(151 5) rotate(18) scale(.92)">
+ <g filter="url(#shadow)" transform="translate(166 13) rotate(18) scale(.92)">
   <use href="#page"/>
   <path d="M23 35h34M23 47h47" stroke="#ced7e6" stroke-linecap="round" stroke-width="5"/>
   <circle cx="50" cy="80" r="18" stroke="#ffdb99" stroke-width="10"/>

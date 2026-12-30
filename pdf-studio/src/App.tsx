@@ -155,7 +155,7 @@ export default function App() {
           const { file, pdf, encrypted } = opened
           try {
             const id = crypto.randomUUID()
-            const images = await thumbnails(pdf, 0.25)
+            const images = await thumbnails(pdf, 0.5)
             loadedFiles.push({
               id, file, encrypted, expanded: true,
               pages: images.map((thumbnail, originalPageIndex) => ({

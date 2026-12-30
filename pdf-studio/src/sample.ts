@@ -15,14 +15,14 @@ export async function createSample() {
     const page = doc.addPage([480, 620])
     const line = (text: string, y: number, size: number, font = bold) =>
       page.drawText(text, { x: 38, y, size, font, color: ink })
-    line('FIELD NOTES     /     0' + (index + 1), 565, 13)
+    line('FIELD NOTES   0' + (index + 1), 565, 13)
     line(title, 480, 44)
     line(caption, 445, 19, body)
     page.drawRectangle({ x: 38, y: 76, width: 404, height: 320, color: sky })
     page.drawCircle({ x: 320 - index * 65, y: 307 - index * 16, size: 47, color: rgb(1, .96, .79) })
     page.drawSvgPath('M0 152 Q120 20 254 154 T404 125 V320 H0Z', { x: 38, y: 396, color: hill })
     page.drawSvgPath('M0 213 Q98 270 223 196 T404 172 V320 H0Z', { x: 38, y: 396, color: ink })
-    line('PDF Studio     /     Sample document', 38, 12, body)
+    line('PDF Studio sample document', 38, 12, body)
   }
   return new File([await doc.save() as BlobPart], 'Field notes.pdf', { type: 'application/pdf' })
 }

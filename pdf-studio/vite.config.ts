@@ -7,6 +7,8 @@ export default defineConfig({
     react(),
     viteStaticCopy({
       targets: [
+        { src: 'node_modules/@fontsource-variable/dm-sans/LICENSE', dest: 'licenses', rename: { name: 'dm-sans.txt', stripBase: true } },
+        { src: 'node_modules/lucide-react/LICENSE', dest: 'licenses', rename: { name: 'lucide.txt', stripBase: true } },
         {
           src: 'node_modules/pdfjs-dist/{LICENSE,cmaps/*,iccs/*,standard_fonts/*,wasm/*}',
           dest: 'pdfjs',

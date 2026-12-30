@@ -42,12 +42,12 @@ export function StudioHeader({ workspace, onChange, busy }: {
         </div>
         <h3>Organize &amp; Combine</h3>
         <p>Add one or more files. Drag pages to reorder them, or use the arrows under each page.
-          On a touch screen, press and hold to drag. Export follows the displayed order.</p>
+          On a touch screen, press and hold to drag. Choose Arrange PDF to review the output order before exporting.</p>
         <h3>Edit PDF</h3>
-        <p>Select text on the page or use Text list to find small fragments.
-          Press Ctrl + Enter or ⌘ + Enter to apply your replacement.
+        <p>Double-click or tap text on the page or use Text list to find small fragments.
+          Press Enter to apply, Shift + Enter for a line break, or Escape to cancel.
           Save a copy before closing or reloading the tab.</p>
-        <p>Edits cover the original text, which can still be copied. Never use this tool for redaction.</p>
+        <p>Only isolated standard WinAnsi text is editable. Original data can remain in the file. Never use this tool for redaction.</p>
         <h3>Privacy</h3>
         <p>Documents and passwords stay in this browser. Only modify files you have permission to use.
           Exports are unencrypted and digital signatures may become invalid.</p>

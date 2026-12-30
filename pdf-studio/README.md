@@ -15,7 +15,7 @@ PDF.js can preview some encrypted documents with an empty password. The original
 
 - **Exports are unencrypted.** Keep the source file if you need its protection or original digital signatures.
 - Organize & Combine copies the selected PDF pages in their displayed order. Document-level features such as bookmarks and interactive form behavior may change during a merge.
-- Edit PDF covers existing text and draws selectable replacement text in Helvetica. The covered text can still be extracted. Never use this feature for redaction.
+- Edit PDF rewrites isolated text objects using supported WinAnsi standard fonts. Other encodings and complex layouts stay read-only. Original data can remain in the file. Never use this feature for redaction.
 - Unsupported security handlers, failed decryption and inconsistent page counts block import. Large documents may exceed browser memory. A worker that fails to respond within two minutes is stopped.
 
 ## Regression checks
@@ -36,6 +36,6 @@ Tests generate synthetic documents in memory, including RC4-40, RC4-128 and AES-
 
 Use **Try a sample PDF** to explore either workspace. The three-page example is created in the browser. Switching workspaces keeps the open document, page order and pending edits in memory until you clear them or leave the page.
 
-- In **Organize & Combine**, drag a page or use the arrows beneath its thumbnail to change the export order. On touch screens, press and hold before dragging.
-- In **Edit PDF**, choose a thumbnail and select a text area. **Text list** offers a larger button for each fragment on the selected page. Use Ctrl + Enter or ⌘ + Enter to apply, or Escape to cancel. Reset the preview zoom by pressing its percentage.
+- In **Organize & Combine**, drag a page or use the arrows beneath its thumbnail to change the export order. On touch screens, press and hold before dragging. Choose **Arrange PDF** to review the numbered deck and enable export. **Rearrange** returns to the organizer.
+- In **Edit PDF**, choose a thumbnail and double-click or tap a text area. **Text list** offers a larger button for each fragment on the selected page. Press Enter to apply, Shift + Enter for a new line, or Escape to cancel. Use Ctrl + Z and Ctrl + Shift + Z to undo and redo. Reset the preview zoom by pressing its percentage.
 - The browser suite includes keyboard navigation, touch gestures, viewport checks and automated axe scans. Manual assistive technology testing remains useful, especially for dense or unusually structured documents.

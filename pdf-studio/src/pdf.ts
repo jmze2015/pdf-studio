@@ -71,7 +71,7 @@ async function unlock(file: File, needsPassword: boolean, request: RequestAccess
   }
 }
 
-async function preview(file: File): Promise<PDFDocumentProxy> {
+export async function preview(file: File): Promise<PDFDocumentProxy> {
   // PDF.js transfers ownership of the buffer to its worker. Export reads
   // independently from the same immutable File.
   const assets = new URL(`${import.meta.env.BASE_URL}pdfjs/`, window.location.origin)

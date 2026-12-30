@@ -275,12 +275,6 @@ canvas { display: block; width: 100%; height: 100%; }
 .highlight { pointer-events: auto; position: absolute; z-index: 1; border-radius: 2px; background: #2563eb13; box-shadow: 0 0 0 1px #3268cfa6; }
 .text-region.hidden-region .highlight { background: transparent; box-shadow: none; }
 .text-region:hover .highlight, .text-region:focus-visible .highlight { box-shadow: 0 0 0 2px #205ed7; background: #3268cf22; z-index: 2; }
-.text-region.edited .highlight { box-shadow: 0 0 0 2px #198160; background: white; z-index: 1; }
-.replacement-preview {
-  position: absolute; left: 0; bottom: 0;
-  min-width: 100%; white-space: nowrap; text-align: left;
-  color: black; background: white; font-family: Arial, sans-serif; line-height: 1; font-weight: 400;
-}
 
 /* Dialogs */
 dialog {
@@ -376,3 +370,21 @@ textarea { min-height: 94px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+.actions { flex-wrap: wrap; }
+.flying-card { position: fixed; inset: 0; margin: auto; max-height: 64vh; object-fit: contain; pointer-events: none; box-shadow: 0 6px 22px #14264038; }
+.deck { background: #edf2fa; border-radius: 18px; padding: 16px; text-align: center; overflow-wrap: anywhere; }
+.deck-controls, .deck-strip { display: flex; align-items: center; gap: 12px; }
+.deck-controls { justify-content: center; }
+.deck-top { display: block; margin: 24px auto; max-width: 90%; max-height: 50vh; box-shadow: 4px 4px white, 5px 5px #ccd4df, 9px 9px white, 10px 12px 22px #1e33532b; }
+.deck-strip { overflow-x: auto; padding: 12px; }
+.deck-strip button { flex: none; padding: 6px; border-radius: 8px; }
+.deck-strip button:first-child { margin-left: auto; }
+.deck-strip button:last-child { margin-right: auto; }
+.deck-strip img { display: block; width: 50px; height: 64px; object-fit: contain; margin-bottom: 4px; }
+.deck-strip [aria-current] { background: #204fae; color: white; }
+
+.edit-hints { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--muted); font-size: 14px; }
+.edit-hints button { background: #edf3ff; color: #214ba4; border-radius: 8px; padding: 7px 12px; }
+.inline-input { position: absolute; transform-origin: 0 0; z-index: 4; background: transparent; resize: none; min-height: 0; border: none; padding: 0; border-radius: 0; line-height: 1.2; overflow: auto; outline: 1px solid #205ed7; }
+.inline-input::selection { background: #b3d6ff; color: #10213b; }

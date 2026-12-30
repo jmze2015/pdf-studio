@@ -6,9 +6,10 @@ import type { Decryption } from './decrypt'
 
 GlobalWorkerOptions.workerSrc = pdfWorker
 
+export type AccessMode = 'confirm' | 'password' | 'retry'
 export type RequestAccess = (
   name: string,
-  mode: 'confirm' | 'password' | 'retry',
+  mode: AccessMode,
 ) => Promise<string | null>
 
 class PdfError extends Error {}
@@ -22,29 +23,37 @@ export function pdfMessage(error: unknown) {
   if (error instanceof Error && /encrypt|cipher|security handler|crypt filter/i.test(error.message)) {
     return unsupported
   }
+  if (error instanceof Error && /unsupported|not supported/i.test(error.message)) {
+    return 'This PDF uses an unsupported feature. Ask the sender for a standard PDF copy.'
+  }
   return damaged
 }
 
-function runWorker(file: File, password: string): Promise<Decryption> {
-  return new Promise((resolve, reject) => {
-    const worker = new DecryptWorker()
-    const finish = (result: Decryption) => {
-      worker.terminate()
-      resolve(result)
-    }
-    worker.onerror = worker.onmessageerror = () => finish({ status: 'unavailable' })
-    worker.onmessage = (event: MessageEvent<Decryption>) => finish(event.data)
-    try {
-      worker.postMessage({ file, password })
-    } catch {
-      worker.terminate()
-      reject(new PdfError(unavailable))
-    }
-  })
+async function runWorker(file: File, password: string): Promise<Decryption> {
+  let worker: Worker | undefined
+  let timer: number | undefined
+  try {
+    // Each attempt gets an isolated in-memory filesystem. Release it on
+    // every exit, including a worker that never finishes loading its WASM.
+    worker = new DecryptWorker()
+    const activeWorker = worker
+    return await new Promise<Decryption>(resolve => {
+      const fail = () => resolve({ status: 'unavailable' })
+      timer = window.setTimeout(fail, 120_000)
+      activeWorker.onerror = activeWorker.onmessageerror = fail
+      activeWorker.onmessage = (event: MessageEvent<Decryption>) => resolve(event.data)
+      activeWorker.postMessage({ file, password })
+    })
+  } catch {
+    throw new PdfError(unavailable)
+  } finally {
+    window.clearTimeout(timer)
+    worker?.terminate()
+  }
 }
 
 async function unlock(file: File, needsPassword: boolean, request: RequestAccess) {
-  let mode: Parameters<RequestAccess>[1] = needsPassword ? 'password' : 'confirm'
+  let mode: AccessMode = needsPassword ? 'password' : 'confirm'
   while (true) {
     const password = await request(file.name, mode)
     if (password === null) return null
@@ -62,7 +71,7 @@ async function unlock(file: File, needsPassword: boolean, request: RequestAccess
   }
 }
 
-async function preview(file: File) {
+async function preview(file: File): Promise<PDFDocumentProxy> {
   // PDF.js transfers ownership of the buffer to its worker. Export reads
   // independently from the same immutable File.
   const assets = new URL(`${import.meta.env.BASE_URL}pdfjs/`, window.location.origin)

@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import type { RequestAccess } from './pdf'
+import type { AccessMode, RequestAccess } from './pdf'
 
 type Access = {
   name: string
-  mode: Parameters<RequestAccess>[1]
+  mode: AccessMode
   resolve: (password: string | null) => void
 }
 

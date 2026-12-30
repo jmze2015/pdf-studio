@@ -5,7 +5,7 @@ import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { decrypt } from '../src/decrypt.ts'
 import { fixture } from './fixtures.mjs'
 
-for (const [algorithm, password] of [['rc4', ''], ['rc4', 'reader'], ['aes', 'reader']]) {
+for (const [algorithm, password] of [['rc4-40', ''], ['rc4', ''], ['rc4', 'reader'], ['aes', 'reader']]) {
   test(`${algorithm} with ${password ? 'a password' : 'an empty password'} preserves pages, text and vectors`, async () => {
     const input = await fixture('Source', algorithm, password)
     const result = await decrypt(input, password)

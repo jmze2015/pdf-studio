@@ -8,7 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "lint": "oxlint --deny-warnings src tests vite.config.ts playwright.config.mjs",
-    "test": "node --test --test-isolation=none tests/*.test.mjs",
+    "test": "node --test --experimental-test-isolation=none tests/*.test.mjs",
     "test:browser": "playwright test"
   },
   "devDependencies": {

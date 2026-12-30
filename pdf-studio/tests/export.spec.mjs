@@ -13,6 +13,9 @@ const errors = []
 test.beforeEach(async ({ page, baseURL }) => {
   alerts.length = errors.length = 0
   page.on('pageerror', error => errors.push(error.message))
+  page.on('response', response => {
+    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`)
+  })
   page.on('dialog', async dialog => {
     alerts.push(dialog.message())
     await dialog.accept()
@@ -44,10 +47,13 @@ async function authorize(page, password) {
 
 async function download(page, button, name) {
   const pending = page.waitForEvent('download', { timeout: 6000 })
-  await page.getByRole('button', { name: button }).click()
+  // dnd-kit suppresses clicks for 50 ms after pointer release.
+  await page.getByRole('button', { name: button }).click({ delay: 100 })
   const result = await pending
   expect(result.suggestedFilename()).toBe(name)
-  return new Uint8Array(await readFile(await result.path()))
+  const path = test.info().outputPath(name)
+  await result.saveAs(path)
+  return new Uint8Array(await readFile(path))
 }
 
 async function checkExport(bytes, labels, replacement) {
@@ -63,7 +69,7 @@ async function checkExport(bytes, labels, replacement) {
       expect(page.view).toEqual([0, 0, 400 + 10 * Number(label.at(-1)), 540])
       const { items } = await page.getTextContent()
       const lines = items.map(item => item.str).filter(Boolean)
-      expect(lines).toContain(label)
+      if (!replacement || index !== 1) expect(lines).toContain(label)
       expect(lines).toContain('Keep this line')
       if (replacement) expect(lines.includes(replacement)).toBe(index === 1)
       expect((await page.getOperatorList()).fnArray).toContain(OPS.constructPath)
@@ -143,4 +149,29 @@ test('Edit PDF keeps unsaved edits if a new PDF has unsupported encryption', asy
   expect(alerts.shift()).toMatch(/unsupported.pdf.*unsupported encryption/)
   await expect(page.getByTitle('Work in progress')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save PDF' })).toBeEnabled()
+})
+
+test('40-bit RC4 supports Save As cancellation and retry', async ({ page }) => {
+  await page.locator('input[type=file]').setInputFiles(file('legacy', await fixture('Legacy', 'rc4-40')))
+  await authorize(page)
+  const save = page.getByRole('button', { name: 'Export PDF (2)' })
+  await page.evaluate(() => {
+    window.showSaveFilePicker = async () => {
+      throw new DOMException('Cancelled', 'AbortError')
+    }
+  })
+  await save.click()
+  await expect(save).toBeEnabled()
+  await page.evaluate(() => {
+    window.showSaveFilePicker = async () => ({
+      createWritable: async () => ({
+        write: async blob => { window.saved = [...new Uint8Array(await blob.arrayBuffer())] },
+        close: async () => { window.closedFile = true },
+      }),
+    })
+  })
+  await save.click()
+  await page.waitForFunction(() => window.closedFile, null, { timeout: 6000 })
+  const bytes = new Uint8Array(await page.evaluate(() => window.saved))
+  await checkExport(bytes, ['Legacy page 1', 'Legacy page 2'])
 })

@@ -9,8 +9,8 @@ import { Download, Eye, EyeOff, FolderOpen, List, FileText, Minus, Plus, X } fro
 import { FileButton, StartWorkspace } from '../Studio'
 import * as pdfjsLib from 'pdfjs-dist'
 
-import { StandardFonts, rgb } from 'pdf-lib'
-import { loadForExport, openPdf, pdfMessage, thumbnails as renderThumbnails, type RequestAccess } from '../pdf'
+import { inspectRuns, rewrite, type Run, type Change } from '../textStreams'
+import { preview, loadForExport, openPdf, pdfMessage, thumbnails as renderThumbnails, type RequestAccess } from '../pdf'
 import { savePdf } from '../savePdf'
 
 type TextRegion = {
@@ -18,24 +18,12 @@ type TextRegion = {
   pageNumber: number
   text: string
 
-  /*
-   * Coordinates used by the browser preview.
-   */
+  run?: Run
   x: number
   y: number
+  angle: number
   width: number
-  height: number
   fontSize: number
-
-  /*
-   * Original PDF coordinates.
-   * These are used when exporting.
-   */
-  pdfX: number
-  pdfY: number
-  pdfWidth: number
-  pdfHeight: number
-  pdfFontSize: number
 }
 
 type PageThumbnail = {
@@ -43,24 +31,7 @@ type PageThumbnail = {
   imageUrl: string
 }
 
-type TextEdit = {
-  regionId: string
-  pageNumber: number
-  originalText: string
-  replacementText: string
-
-  x: number
-  y: number
-  width: number
-  height: number
-  fontSize: number
-
-  pdfX: number
-  pdfY: number
-  pdfWidth: number
-  pdfHeight: number
-  pdfFontSize: number
-}
+type TextEdit = Change & { regionId: string }
 
 type EditPageProps = {
   active: boolean
@@ -92,14 +63,14 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
     useState<TextRegion[]>([])
 
   const [showTextRegions, setShowTextRegions] =
-    useState(true)
+    useState(false)
 
   const [listView, setListView] = useState(false)
   const opener = useRef<HTMLButtonElement | null>(null)
   const [zoom, setZoom] = useState(1)
   const [available, setAvailable] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const dialogRef = useRef<HTMLDialogElement>(null)
+
 
   const [pageWidth, setPageWidth] =
     useState(0)
@@ -132,7 +103,7 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
     setSource(null)
     setThumbnails([])
     setTextRegions([])
-    setEdits([])
+    resetHistory()
   }
 
   const handleOpenPdf = async (files: File[]) => {
@@ -165,7 +136,7 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
       setSource(opened)
       setSelectedPage(1)
       setTextRegions([])
-      setEdits([])
+      resetHistory()
       setSelectedRegion(null)
       setEditValue('')
     } catch (error) {
@@ -184,322 +155,165 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
     return () => observer.disconnect()
   }, [active, pdfDocument, selectedPage])
 
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current
-    if (!selectedRegion) {
-      opener.current?.focus()
-      opener.current = null
-      return
+  const [past, setPast] = useState<TextEdit[][]>([])
+  const [future, setFuture] = useState<TextEdit[][]>([])
+  const [notice, setNotice] = useState('')
+  const input = useRef<HTMLTextAreaElement>(null)
+
+  function resetHistory() {
+    setPast([])
+    setFuture([])
+    setEdits([])
+    setNotice('')
+  }
+
+  function record(next: TextEdit[]) {
+    setPast([...past, edits])
+    setFuture([])
+    setEdits(next)
+  }
+
+  function history(redo: boolean) {
+    const stack = redo ? future : past
+    const next = stack.at(-1)
+    if (!next) return
+    if (redo) {
+      setPast([...past, edits])
+      setFuture(future.slice(0,-1))
+    } else {
+      setFuture([...future, edits])
+      setPast(past.slice(0,-1))
     }
-    if (!dialog) return
-    dialog.showModal()
-    dialog.querySelector('textarea')?.select()
-    return () => dialog.close()
-  }, [selectedRegion])
+    setEdits(next)
+    setNotice('')
+  }
 
   useEffect(() => {
-    if (!pdfDocument || !active) return
-
-    let cancelled = false
-    let rendering: pdfjsLib.RenderTask | undefined
-
-    const renderSelectedPage =
-      async () => {
-        const page =
-          await pdfDocument.getPage(
-            selectedPage,
-          )
-
-        const viewport =
-          page.getViewport({
-            scale: editorScale,
-          })
-
-        const canvas =
-          canvasRef.current
-
-        if (!canvas || cancelled) return
-
-        const context =
-          canvas.getContext('2d')
-
-        if (!context) return
-
-        canvas.width =
-          Math.ceil(
-            viewport.width,
-          )
-
-        canvas.height =
-          Math.ceil(
-            viewport.height,
-          )
-
-        setPageWidth(
-          Math.ceil(
-            viewport.width,
-          ),
-        )
-
-        setPageHeight(
-          Math.ceil(
-            viewport.height,
-          ),
-        )
-
-        rendering = page.render({
-          canvas,
-          canvasContext: context,
-          viewport,
-        })
-        await rendering.promise
-
-        const textContent =
-          await page.getTextContent()
-
-        const regions:
-          TextRegion[] = []
-
-        textContent.items.forEach(
-          (item, index) => {
-            if (!('str' in item)) {
-              return
-            }
-
-            if (!item.str.trim()) {
-              return
-            }
-
-            /*
-             * Browser coordinates.
-             */
-            const transform =
-              pdfjsLib.Util.transform(
-                viewport.transform,
-                item.transform,
-              )
-
-            const x =
-              transform[4]
-
-            const fontSize =
-              Math.sqrt(
-                transform[2] *
-                  transform[2] +
-                  transform[3] *
-                    transform[3],
-              )
-
-            const height =
-              Math.max(
-                fontSize,
-                4,
-              )
-
-            const y =
-              transform[5] -
-              height
-
-            const width =
-              Math.max(
-                item.width *
-                  editorScale,
-                2,
-              )
-
-            /*
-             * Original PDF coordinates.
-             *
-             * item.transform[4] and [5]
-             * give us the text origin in
-             * PDF-space coordinates.
-             */
-            const pdfX =
-              item.transform[4]
-
-            const pdfY =
-              item.transform[5]
-
-            const pdfFontSize =
-              Math.sqrt(
-                item.transform[2] *
-                  item.transform[2] +
-                  item.transform[3] *
-                    item.transform[3],
-              )
-
-            const pdfHeight =
-              Math.max(
-                pdfFontSize,
-                1,
-              )
-
-            const pdfWidth =
-              Math.max(
-                item.width,
-                1,
-              )
-
-            regions.push({
-              id:
-                `${selectedPage}-${index}`,
-
-              pageNumber:
-                selectedPage,
-
-              text: item.str,
-
-              x,
-              y,
-              width,
-              height,
-              fontSize,
-
-              pdfX,
-              pdfY,
-              pdfWidth,
-              pdfHeight,
-              pdfFontSize,
-            })
-          },
-        )
-
-        if (!cancelled) {
-          setTextRegions(
-            regions,
-          )
-        }
+    if (!active || selectedRegion) return
+    const key = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z'
+        && !(event.target instanceof HTMLInputElement)) {
+        event.preventDefault()
+        history(event.shiftKey)
       }
-
-    renderSelectedPage().catch(error => {
-      if (!cancelled) alert(pdfMessage(error))
-    })
-
-    return () => {
-      cancelled = true
-      rendering?.cancel()
     }
-  }, [active, pdfDocument, selectedPage])
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
 
-  const findEdit = (
-    regionId: string,
-  ) => {
-    return edits.find(
-      (edit) =>
-        edit.regionId ===
-        regionId,
-    )
-  }
+  useLayoutEffect(() => {
+    if (selectedRegion) {
+      input.current?.focus()
+      input.current?.select()
+    }
+  }, [selectedRegion])
 
-  const openTextEditor = (region: TextRegion, button: HTMLButtonElement) => {
-    opener.current = button
-    const existingEdit =
-      findEdit(region.id)
+  // Keep hit targets tied to original text even after shortening or deleting it.
+  useEffect(() => {
+    if (!pdfDocument || !file || !active) return
+    let cancelled = false
+    async function discover() {
+      const page = await pdfDocument!.getPage(selectedPage)
+      const viewport = page.getViewport({ scale: editorScale })
+      const content = await page.getTextContent()
+      const runs = inspectRuns((await loadForExport(file!)).getPage(selectedPage - 1))
+      const regions: TextRegion[] = []
+      content.items.forEach((item, index) => {
+        if (!('str' in item) || !item.str.trim()) return
+        const t = pdfjsLib.Util.transform(viewport.transform, item.transform)
+        const fontSize = Math.hypot(t[2], t[3])
+        const angle = Math.atan2(t[1], t[0])
+        const matches = runs.filter(r => r.text === item.str &&
+          Math.abs(r.x - item.transform[4]) < .01 && Math.abs(r.y - item.transform[5]) < .01)
+        regions.push({
+          id: selectedPage + '-' + index, pageNumber: selectedPage, text: item.str,
+          x: t[4], y: t[5], angle, width: item.width * viewport.scale,
+          fontSize, run: matches.length === 1 ? matches[0] : undefined,
+        })
+      })
+      if (!cancelled) {
+        setPageWidth(Math.ceil(viewport.width))
+        setPageHeight(Math.ceil(viewport.height))
+        setTextRegions(regions)
+      }
+    }
+    discover().catch(error => { if (!cancelled) alert(pdfMessage(error)) })
+    return () => { cancelled = true }
+  }, [active, pdfDocument, file, selectedPage])
 
-    setSelectedRegion(
-      region,
-    )
+  useEffect(() => {
+    if (!active || !file || !pdfDocument) return
+    let cancelled = false
+    let task: pdfjsLib.RenderTask | undefined
+    async function draw() {
+      const changes: Change[] = edits.filter(e => e.pageNumber === selectedPage && e.regionId !== selectedRegion?.id)
+      if (selectedRegion?.run) changes.push({ pageNumber: selectedPage, run: selectedRegion.run, replacementText: '' })
+      const copy = changes.length ? await preview(new File([
+        await rewrite(file!, changes, selectedPage) as BlobPart,
+      ], 'preview.pdf')) : undefined
+      try {
+        if (cancelled) return
+        const page = await (copy ?? pdfDocument!).getPage(copy ? 1 : selectedPage)
+        if (cancelled) return
+        const viewport = page.getViewport({ scale: editorScale * Math.max(1, zoom) })
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.ceil(viewport.width)
+        canvas.height = Math.ceil(viewport.height)
+        task = page.render({ canvas, viewport })
+        await task.promise
+        const target = canvasRef.current
+        if (!cancelled && target) {
+          target.width = canvas.width
+          target.height = canvas.height
+          target.getContext('2d')?.drawImage(canvas, 0, 0)
+          target.dataset.render = String(Number(target.dataset.render ?? 0) + 1)
+        }
+      } finally {
+        await copy?.loadingTask.destroy()
+      }
+    }
+    draw().catch(error => { if (!cancelled) setNotice(pdfMessage(error)) })
+    return () => { cancelled = true; task?.cancel() }
+  }, [active, file, pdfDocument, selectedPage, edits, selectedRegion, zoom])
 
-    setEditValue(
-      existingEdit
-        ? existingEdit.replacementText
-        : region.text,
-    )
-  }
-
-  const cancelTextEdit = () => {
-    setSelectedRegion(null)
-    setEditValue('')
-  }
-
-  const applyTextEdit = () => {
-    if (!selectedRegion) {
+  const findEdit = (id: string) => edits.find(e => e.regionId === id)
+  function openTextEditor(region: TextRegion, button: HTMLButtonElement) {
+    if (!region.run) {
+      setNotice('Read-only text. This font, encoding or page structure cannot be safely rewritten.')
       return
     }
-
-    const replacement =
-      editValue
-
-    const newEdit: TextEdit = {
-      regionId:
-        selectedRegion.id,
-
-      pageNumber:
-        selectedRegion.pageNumber,
-
-      originalText:
-        selectedRegion.text,
-
-      replacementText:
-        replacement,
-
-      x: selectedRegion.x,
-      y: selectedRegion.y,
-      width:
-        selectedRegion.width,
-      height:
-        selectedRegion.height,
-      fontSize:
-        selectedRegion.fontSize,
-
-      pdfX:
-        selectedRegion.pdfX,
-      pdfY:
-        selectedRegion.pdfY,
-      pdfWidth:
-        selectedRegion.pdfWidth,
-      pdfHeight:
-        selectedRegion.pdfHeight,
-      pdfFontSize:
-        selectedRegion.pdfFontSize,
-    }
-
-    setEdits(
-      (current) => {
-        const withoutOld =
-          current.filter(
-            (edit) =>
-              edit.regionId !==
-              newEdit.regionId,
-          )
-
-        /*
-         * If the user changes the text
-         * back to exactly what it was,
-         * remove the edit.
-         */
-        if (
-          replacement ===
-          selectedRegion.text
-        ) {
-          return withoutOld
-        }
-
-        return [
-          ...withoutOld,
-          newEdit,
-        ]
-      },
-    )
-
-    setSelectedRegion(null)
-    setEditValue('')
+    setNotice('')
+    opener.current = button
+    setEditValue(findEdit(region.id)?.replacementText ?? region.text)
+    setSelectedRegion(region)
   }
 
-  const removeEdit = (
-    regionId: string,
-  ) => {
-    setEdits(
-      (current) =>
-        current.filter(
-          (edit) =>
-            edit.regionId !==
-            regionId,
-        ),
-    )
-
+  function finish(restore = false) {
+    if (!selectedRegion?.run) return
+    const { id, text, pageNumber, run } = selectedRegion
+    const replacementText = restore ? text : editValue
+    if ((findEdit(id)?.replacementText ?? text) !== replacementText) {
+      const next = edits.filter(e => e.regionId !== id)
+      if (replacementText !== text) {
+        try {
+          const lines = replacementText.split('\n')
+          const wider = lines.some(line => run.font.widthOfTextAtSize(line, run.size) >
+            run.font.widthOfTextAtSize(text, run.size))
+          if ((wider || lines.length > 1) && !confirm('This text extends beyond the original line and may overlap other content or be clipped. Apply and review?')) {
+            input.current?.focus()
+            return
+          }
+        } catch {
+          setNotice('The original font cannot display these characters. Change the text or press Escape.')
+          input.current?.focus()
+          return
+        }
+        next.push({ regionId: id, pageNumber, run, replacementText })
+      }
+      record(next)
+    }
     setSelectedRegion(null)
-    setEditValue('')
+    setNotice('')
   }
 
   const saveEdits = async () => {
@@ -507,123 +321,38 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
     setIsSaving(true)
     try {
       const name = file.name.replace(/\.pdf$/i, '')
-      await savePdf(`${name}-edited.pdf`, async () => {
-        const outputPdf = await loadForExport(file)
-
-        /*
-         * Helvetica is our first-pass
-         * replacement font.
-         *
-         * Later we'll improve this by
-         * matching the source font.
-         */
-        const replacementFont =
-          await outputPdf.embedFont(
-            StandardFonts.Helvetica,
-          )
-
-        for (
-          let pageIndex = 0;
-          pageIndex <
-          outputPdf.getPageCount();
-          pageIndex++
-        ) {
-          const pageNumber =
-            pageIndex + 1
-
-          const page =
-            outputPdf.getPage(
-              pageIndex,
-            )
-
-          const pageEdits =
-            edits.filter(
-              (edit) =>
-                edit.pageNumber ===
-                pageNumber,
-            )
-
-          for (
-            const edit
-            of pageEdits
-          ) {
-            /*
-             * Cover the old text.
-             *
-             * The extra padding helps
-             * hide antialiased edges.
-             */
-            const padding = 1.5
-
-            page.drawRectangle({
-              x:
-                edit.pdfX -
-                padding,
-
-              y:
-                edit.pdfY -
-                padding,
-
-              width:
-                edit.pdfWidth +
-                padding * 2,
-
-              height:
-                edit.pdfHeight +
-                padding * 2,
-
-              color: rgb(
-                1,
-                1,
-                1,
-              ),
-            })
-
-            /*
-             * Draw the replacement.
-             *
-             * PDF text coordinates use
-             * the baseline, so pdfY is
-             * appropriate here.
-             */
-            if (
-              edit.replacementText
-                .length > 0
-            ) {
-              page.drawText(
-                edit.replacementText,
-                {
-                  x:
-                    edit.pdfX,
-
-                  y:
-                    edit.pdfY,
-
-                  size:
-                    Math.max(
-                      edit.pdfFontSize,
-                      1,
-                    ),
-
-                  font:
-                    replacementFont,
-
-                  color: rgb(
-                    0,
-                    0,
-                    0,
-                  ),
-                },
-              )
-            }
-          }
-        }
-
-        return outputPdf.save()
-      })
+      await savePdf(`${name}-edited.pdf`, () => rewrite(file, edits))
     } finally {
       setIsSaving(false)
     }
+  }
+
+  function field(region: TextRegion) {
+    const font = region.run!.font.fontName
+    const lines = editValue.split('\n')
+    return <textarea ref={input} aria-label="Replacement" className={listView ? 'list-input' : 'inline-input'}
+      wrap="off" value={editValue} onChange={event => setEditValue(event.target.value)}
+      style={listView ? undefined : {
+        left: region.x, top: region.y, transform: `rotate(${region.angle}rad) translateY(-.96em)`,
+        width: Math.max(region.width + 8, ...lines.map(line => line.length * region.fontSize * .68 + 12)),
+        height: Math.max(26 / scale, region.fontSize * (lines.length * 1.2 + .15)),
+        fontSize: region.fontSize, fontFamily: font.includes('Times') ? 'Times New Roman, serif'
+          : font.includes('Courier') ? 'Courier New, monospace' : 'Arial, sans-serif',
+        fontWeight: font.includes('Bold') ? 700 : 400,
+        fontStyle: /Italic|Oblique/.test(font) ? 'italic' : 'normal', color: region.run?.color,
+      }}
+      onBlur={() => finish()}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return
+        if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) {
+          event.preventDefault()
+          if (event.key === 'Escape') {
+            setNotice('')
+            setSelectedRegion(null)
+          } else finish()
+          requestAnimationFrame(() => { if (!input.current) opener.current?.focus() })
+        }
+      }} />
   }
 
   // Keep the editor state alive when the user visits Organize & Combine.
@@ -658,6 +387,14 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
         </div>
       </header>
 
+      <div className="edit-hints">
+        <button disabled={!past.length || !!selectedRegion} onClick={() => history(false)}>Undo</button>
+        <button disabled={!future.length || !!selectedRegion} onClick={() => history(true)}>Redo</button>
+        {selectedRegion && findEdit(selectedRegion.id) && <button
+          onPointerDown={e => e.preventDefault()} onClick={() => finish(true)}>Restore original</button>}
+        <span role="status">{notice || (selectedRegion ? 'Enter to apply · Shift+Enter for a new line · Esc to cancel'
+          : 'Double-click or tap text to edit · Standard WinAnsi fonts only · Never use for redaction')}</span>
+      </div>
       <div className="editor-layout">
         <aside aria-label="Pages">
           <h2>Pages <span>{pdfDocument.numPages}</span></h2>
@@ -705,7 +442,7 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
               {textRegions.map(region => {
                 const edit = findEdit(region.id)
                 return (
-                  <button key={region.id} onClick={event => openTextEditor(region, event.currentTarget)}>
+                  selectedRegion?.id === region.id ? <div key={region.id}>{field(region)}</div> : <button key={region.id} onClick={event => openTextEditor(region, event.currentTarget)}>
                     <span>{edit ? edit.replacementText || '(Empty)' : region.text}</span>
                     <small>{edit ? 'Edited' : 'Edit'}</small>
                   </button>
@@ -720,21 +457,26 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
                 {textRegions.map(region => {
                   const edit = findEdit(region.id)
                   const text = edit?.replacementText ?? region.text
-                  // Keep the highlight aligned to the glyphs and expand only the
-                  // interactive area. The list provides separate targets in dense text.
+                  const activeRegion = selectedRegion?.id === region.id && !listView
                   const width = Math.max(region.width, 26 / scale)
-                  const height = Math.max(region.height, 26 / scale)
+                  const height = Math.max(region.fontSize * 1.2, 26 / scale)
                   const dx = (width - region.width) / 2
-                  const dy = (height - region.height) / 2
+                  const dy = (height - region.fontSize * 1.2) / 2
                   return (
-                    <button key={region.id} title={text} aria-label={`Edit text: ${text || 'empty replacement'}`}
-                      className={`text-region ${edit ? 'edited' : showTextRegions ? '' : 'hidden-region'}`}
-                      style={{ left: region.x - dx, top: region.y - dy, width, height }}
-                      onClick={event => openTextEditor(region, event.currentTarget)}>
-                      <span className="highlight" style={{ inset: `${dy}px ${dx}px` }}>
-                        {edit && <span className="replacement-preview" style={{ fontSize: region.fontSize }}>{text}</span>}
-                      </span>
-                    </button>
+                    <div key={region.id}>
+                      <button hidden={!!selectedRegion} title={text} aria-label={`Edit text: ${text || 'empty replacement'}`}
+                        className={`text-region ${showTextRegions ? '' : 'hidden-region'}`}
+                        style={{ left: region.x, top: region.y, width, height, transformOrigin: '0 0',
+                          transform: `rotate(${region.angle}rad) translate(${-dx}px, ${-region.fontSize * .96 - dy}px)` }}
+                        onDoubleClick={event => openTextEditor(region, event.currentTarget)}
+                        onClick={event => {
+                          if (!event.detail || event.nativeEvent instanceof PointerEvent && event.nativeEvent.pointerType === 'touch')
+                            openTextEditor(region, event.currentTarget)
+                        }}>
+                        <span className="highlight" style={{ inset: `${dy}px ${dx}px` }} />
+                      </button>
+                      {activeRegion && field(region)}
+                    </div>
                   )
                 })}
               </div>
@@ -743,29 +485,6 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
         </section>
       </div>
 
-      {selectedRegion && (
-        <dialog ref={dialogRef} aria-labelledby="edit-heading" onCancel={cancelTextEdit}>
-          <div className="dialog-heading">
-            <h2 id="edit-heading">Edit text</h2>
-            <button className="icon-button" aria-label="Close editor" onClick={cancelTextEdit}><X /></button>
-          </div>
-          <p className="text-label">Original · Page {selectedPage}</p>
-          <div className="original-text-preview">{selectedRegion.text}</div>
-          <label htmlFor="replacement-text">Replacement</label>
-          <textarea id="replacement-text" value={editValue} onChange={event => setEditValue(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) applyTextEdit()
-            }} />
-          <p className="edit-help">The original text stays in the PDF. Avoid using edits to hide sensitive information.</p>
-          <div className="dialog-actions">
-            {findEdit(selectedRegion.id) && (
-              <button className="restore" onClick={() => removeEdit(selectedRegion.id)}>Restore original</button>
-            )}
-            <button className="secondary" onClick={cancelTextEdit}>Cancel</button>
-            <button className="primary" onClick={applyTextEdit}>Apply</button>
-          </div>
-        </dialog>
-      )}
     </section>
   )
 }

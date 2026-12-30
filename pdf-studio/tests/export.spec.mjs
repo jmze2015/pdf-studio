@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { test, expect } from '@playwright/test'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb, degrees } from 'pdf-lib'
 import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import { fixture } from './fixtures.mjs'
 
@@ -111,9 +111,9 @@ for (const type of ['plain', 'rc4', 'aes']) {
     }
     if (type !== 'plain') await authorize(page, password)
     await page.locator('.editor-thumbnail').nth(1).click({ timeout: 6000 })
-    await page.getByTitle(`${type} page 2`).click()
+    await page.getByTitle(`${type} page 2`).dblclick()
     await page.getByLabel('Replacement').fill('Updated')
-    await page.getByRole('button', { name: 'Apply' }).click()
+    await page.keyboard.press("Enter")
     const bytes = await download(page, 'Save PDF', `${type}-edited.pdf`)
     await checkExport(bytes, [`${type} page 1`, `${type} page 2`], 'Updated')
   })
@@ -137,9 +137,10 @@ test('Edit PDF keeps unsaved edits if a new PDF has unsupported encryption', asy
   await page.getByRole('button', { name: 'Edit PDF' }).click()
   const input = page.locator('input[type=file]')
   await input.setInputFiles(file('original', await fixture('Original')))
-  await page.getByTitle('Original page 1').click()
+  await page.getByTitle('Original page 1').dblclick()
   await page.getByLabel('Replacement').fill('Work in progress')
-  await page.getByRole('button', { name: 'Apply' }).click()
+  await page.keyboard.press("Enter")
+  expect(alerts.shift()).toMatch(/overlap/)
 
   // A synthetic, unknown security handler with unchanged xref offsets.
   const unsupported = Buffer.from(await fixture('Unknown', 'rc4'))
@@ -198,4 +199,53 @@ test('empty groups, cross-file moves and reassembly use review order', async ({ 
   await expect(page.locator('.deck p')).toContainText('Last.pdf · Page 1')
   await checkExport(await download(page, 'Export PDF (4)', 'combined.pdf'),
     ['First page 1', 'Last page 1', 'First page 2', 'Last page 2'])
+})
+
+test('rotated ascenders and descenders match a clean rendering and reopened export', async ({ page }) => {
+  async function sample(text) {
+    const doc = await PDFDocument.create()
+    const sheet = doc.addPage([360, 270])
+    sheet.drawRectangle({ x: 0, y: 0, width: 360, height: 270, color: rgb(.7,.85,1) })
+    sheet.drawText(text, { x: 30, y: 140, size: 24, rotate: degrees(8),
+      font: await doc.embedFont(StandardFonts.TimesRomanBoldItalic), color: rgb(.2,.1,.4) })
+    sheet.drawText('Nearby', { x: 30, y: 108, size: 14 })
+    return doc.save()
+  }
+  const original = 'High glyphs'
+  await page.getByRole('button', { name: 'Edit PDF' }).click()
+  const input = page.locator('input[type=file]')
+  const canvas = page.locator('.page-stage canvas')
+  const pixels = () => canvas.evaluate(el => el.toDataURL())
+  await input.setInputFiles(file('clean', await sample('py')))
+  await expect(canvas).toHaveAttribute('data-render', '1')
+  const clean = await pixels()
+  await input.setInputFiles(file('source', await sample(original)))
+  await page.getByTitle(original).dblclick()
+  await page.getByLabel('Replacement').fill('py')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await pixels()) === clean).toBe(true)
+  await page.keyboard.press('Control+z')
+  await expect(page.getByTitle(original)).toBeVisible()
+  await page.keyboard.press('Control+Shift+z')
+  await page.getByTitle('py').dblclick()
+  await page.getByLabel('Replacement').fill('A much longer line\nSecond line')
+  await page.keyboard.press('Enter')
+  expect(alerts.shift()).toMatch(/overlap/)
+  await page.keyboard.press('Control+z')
+  await expect(page.getByTitle('py')).toBeVisible()
+  const bytes = await download(page, 'Save PDF', 'source-edited.pdf')
+  const task = getDocument({ data: bytes.slice(), useSystemFonts: true })
+  const sheet = await (await task.promise).getPage(1)
+  const lines = (await sheet.getTextContent()).items.map(item => item.str)
+  expect(lines).toContain('py')
+  expect(lines).toContain('Nearby')
+  expect(lines).not.toContain(original)
+  await task.destroy()
+  await expect.poll(async () => (await pixels()) === clean).toBe(true)
+  const count = Number(await canvas.getAttribute('data-render'))
+  await input.setInputFiles(file('reopened', bytes))
+  await expect(page.getByText('reopened.pdf', { exact: true })).toBeVisible()
+  await expect.poll(async () => Number(await canvas.getAttribute('data-render'))).toBeGreaterThan(count)
+  expect(alerts.shift()).toMatch(/replace your current edits/)
+  expect((await pixels()) === clean).toBe(true)
 })

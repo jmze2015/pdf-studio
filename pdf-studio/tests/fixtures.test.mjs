@@ -13,7 +13,7 @@ test('passwordless RC4 previews in PDF.js but the original fails in pdf-lib', as
   const bytes = await fixture('Encrypted', 'rc4')
   assert.match(Buffer.from(bytes).toString('latin1'), /\/R 3\b/)
   await assert.rejects(PDFDocument.load(bytes), /is encrypted/)
-  const task = getDocument({ data: bytes })
+  const task = getDocument({ data: bytes, useSystemFonts: true })
   try {
     const doc = await task.promise
     assert.equal(doc.numPages, 2)

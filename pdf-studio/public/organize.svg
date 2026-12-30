@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="164" viewBox="0 0 288 164" fill="none">
+ <defs>
+  <linearGradient id="paper" x2="0.3" y2="1">
+   <stop stop-color="white"/><stop offset=".72" stop-color="#FCFDFE"/><stop offset="1" stop-color="#EEF1F6"/>
+  </linearGradient>
+  <linearGradient id="red" x2=".4" y2="1">
+   <stop stop-color="#ff6357"/><stop offset="1" stop-color="#ed362e"/>
+  </linearGradient>
+  <filter id="shadow" x="-60%" y="-55%" width="220%" height="230%">
+   <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#273356" flood-opacity=".13"/>
+   <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#273356" flood-opacity=".10"/>
+  </filter>
+  <g id="page">
+   <path d="M9 0h58l23 23v85a9 9 0 0 1-9 9H9a9 9 0 0 1-9-9V9a9 9 0 0 1 9-9Z" fill="url(#paper)" stroke="#dce0e8"/>
+   <path d="M67 0v15a8 8 0 0 0 8 8h15" fill="#e1e6f0"/>
+  </g>
+  <path id="star" d="M0-8Q1-1 8 0Q1 1 0 8Q-1 1-8 0Q-1-1 0-8" fill="currentColor"/>
+ </defs>
+ <use href="#star" color="#ff9e8a" transform="translate(36 27)"/>
+ <use href="#star" color="#ffb55d" transform="translate(248 97) scale(.85)"/>
+ <use href="#star" color="#91b6f7" transform="translate(202 10) scale(.65)"/>
+ <circle cx="29" cy="104" r="3" fill="#abc4fb"/><circle cx="268" cy="50" r="2.8" fill="#fac6ba"/>
+ <g filter="url(#shadow)" transform="translate(53 39) rotate(-19) scale(.9)">
+  <use href="#page"/>
+  <rect x="12" y="17" width="45" height="32" rx="4" fill="#d8e8ff"/>
+  <path d="m12 41 13-12 11 10 6-4 15 10v4H16q-4 0-4-4z" fill="#80afff"/>
+  <circle cx="42" cy="25" r="4" fill="white"/>
+  <path d="M15 64h56M15 77h52M15 90h33" stroke="#c6d4ed" stroke-width="5" stroke-linecap="round"/>
+ </g>
+ <g filter="url(#shadow)" transform="translate(166 13) rotate(18) scale(.92)">
+  <use href="#page"/>
+  <path d="M23 35h34M23 47h47" stroke="#ced7e6" stroke-linecap="round" stroke-width="5"/>
+  <circle cx="50" cy="80" r="18" stroke="#ffdb99" stroke-width="10"/>
+  <path d="M50 62a18 18 0 0 1 18 18" stroke="#ffa83e" stroke-width="10"/>
+ </g>
+ <g filter="url(#shadow)" transform="translate(99 22)">
+  <use href="#page"/>
+  <path d="M17 76h56M17 88h56M17 100h32" stroke="#d3dbe8" stroke-width="5" stroke-linecap="round"/>
+  <rect x="-9" y="26" width="71" height="35" rx="6" fill="url(#red)"/>
+  <text x="26.5" y="50.5" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" font-weight="bold" fill="#fff">PDF</text>
+ </g>
+</svg>

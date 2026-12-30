@@ -44,7 +44,8 @@ export function StudioHeader({ workspace, onChange, busy }: {
         <p>Add one or more files. Drag pages to reorder them, or use the arrows under each page.
           On a touch screen, press and hold to drag. Export follows the displayed order.</p>
         <h3>Edit PDF</h3>
-        <p>Choose a page and select a text area. Press Ctrl or ⌘ + Enter to apply your replacement.
+        <p>Select text on the page or use Text list to find small fragments.
+          Press Ctrl + Enter or ⌘ + Enter to apply your replacement.
           Save a copy before closing or reloading the tab.</p>
         <p>Edits cover the original text, which can still be copied. Never use this tool for redaction.</p>
         <h3>Privacy</h3>

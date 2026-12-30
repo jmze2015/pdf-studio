@@ -30,6 +30,7 @@ type PdfPage = {
   sourcePdfId: string
   originalPageIndex: number
   thumbnail: string
+  sourceName: string
 }
 
 type PdfFileItem = {
@@ -68,7 +69,7 @@ function SortablePage({ page, onDelete, onMove, first, last }: PageActions & { p
 
   const label = `page ${page.originalPageIndex + 1}`
   return (
-    <div ref={setNodeRef} style={style} className="page-card">
+    <div ref={setNodeRef} style={style} className="page-card" role="group" aria-label={`${page.sourceName}, ${label}`}>
       <div ref={setActivatorNodeRef} className="page-drag-surface"
         {...attributes} {...listeners} aria-label={`Reorder ${label}`}>
         <img src={page.thumbnail} alt="" draggable={false} />
@@ -155,12 +156,13 @@ export default function App() {
           const { file, pdf, encrypted } = opened
           try {
             const id = crypto.randomUUID()
-            const images = await thumbnails(pdf, 0.5)
+            const images = await thumbnails(pdf, 360)
             loadedFiles.push({
               id, file, encrypted, expanded: true,
               pages: images.map((thumbnail, originalPageIndex) => ({
                 id: crypto.randomUUID(),
                 sourcePdfId: id,
+                sourceName: file.name,
                 originalPageIndex,
                 thumbnail,
               })),
@@ -343,7 +345,7 @@ export default function App() {
     setPdfFiles(pdfFiles.map(pdf => {
       const group = ordered.slice(offset, offset + pdf.pages.length)
       offset += group.length
-      return { ...pdf, pages: group }
+      return { ...pdf, pages: group, expanded: pdf.expanded || group.some(page => page.id === pageId) }
     }))
     setMessage(`Moved to position ${target + 1} of ${totalPages}.`)
   }

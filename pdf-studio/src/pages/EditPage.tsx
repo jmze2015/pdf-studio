@@ -127,6 +127,14 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
    */
   const editorScale = 1.35
 
+  const closeDocument = () => {
+    if (edits.length && !confirm('Close the document and discard the current edits?')) return
+    setSource(null)
+    setThumbnails([])
+    setTextRegions([])
+    setEdits([])
+  }
+
   const handleOpenPdf = async (files: File[]) => {
     if (files.length > 1) {
       alert('Open one file at a time in Edit PDF.')
@@ -141,7 +149,7 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
       let previews: PageThumbnail[]
       // Keep the previous document and edits intact until every preview succeeds.
       try {
-        const images = await renderThumbnails(opened.pdf, 0.4)
+        const images = await renderThumbnails(opened.pdf, 240)
         previews = images.map((imageUrl, index) => ({ pageNumber: index + 1, imageUrl }))
       } catch (error) {
         await opened.pdf.loadingTask.destroy()
@@ -630,7 +638,11 @@ export default function EditPage({ active, request, isLoading, setIsLoading, isS
     <section className="edit-page">
       <header className="workspace-header">
         <div>
-          <h1>Edit PDF</h1>
+          <div className="editor-title">
+            <h1>Edit PDF</h1>
+            <button className="icon-button" title="Close PDF" aria-label="Close PDF" disabled={busy}
+              onClick={closeDocument}><X /></button>
+          </div>
           <p className="file-name">{file?.name}
             {source?.encrypted && <small>Exports unencrypted</small>}
           </p>

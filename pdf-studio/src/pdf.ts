@@ -137,11 +137,13 @@ export async function openPdf(input: File, request: RequestAccess) {
   }
 }
 
-export async function thumbnails(pdf: PDFDocumentProxy, scale: number) {
+export async function thumbnails(pdf: PDFDocumentProxy, maxSide: number) {
   const images: string[] = []
   for (let number = 1; number <= pdf.numPages; number++) {
     const page = await pdf.getPage(number)
-    const viewport = page.getViewport({ scale })
+    // Limit preview memory even on very large drawings or unusual page sizes.
+    const { width, height } = page.getViewport({ scale: 1 })
+    const viewport = page.getViewport({ scale: maxSide / Math.max(width, height) })
     const canvas = document.createElement('canvas')
     canvas.width = Math.ceil(viewport.width)
     canvas.height = Math.ceil(viewport.height)

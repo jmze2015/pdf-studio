@@ -31,3 +31,11 @@ npm run test:browser
 To use an existing Chromium installation, skip the browser install and run `CHROMIUM_PATH=/path/to/chromium npm run test:browser`. The suite serves the production build on loopback under `/pdf-studio/`, so rebuild after changes.
 
 Tests generate synthetic documents in memory, including RC4-40, RC4-128 and AES-256 files. Browser tests reopen downloads, check page order, dimensions, vector paths and selectable text, and reject requests outside the local app. Synthetic downloads are saved in the ignored `test-results/` directory. Keep personal files out of the test suite.
+
+## Workspace controls
+
+Use **Try a sample PDF** to explore either workspace. The three-page example is created in the browser. Switching workspaces keeps the open document, page order and pending edits in memory until you clear them or leave the page.
+
+- In **Organize & Combine**, drag a page or use the arrows beneath its thumbnail to change the export order. On touch screens, press and hold before dragging.
+- In **Edit PDF**, choose a thumbnail and select a text area. **Text list** offers a larger button for each fragment on the selected page. Use Ctrl + Enter or ⌘ + Enter to apply, or Escape to cancel. Reset the preview zoom by pressing its percentage.
+- The browser suite includes keyboard navigation, touch gestures, viewport checks and automated axe scans. Manual assistive technology testing remains useful, especially for dense or unusually structured documents.

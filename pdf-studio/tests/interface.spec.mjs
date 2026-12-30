@@ -83,5 +83,27 @@ test('mobile workspaces, zoom and dialogs fit narrow screens', async ({ browser,
   await page.getByRole('button', { name: 'Restore original' }).tap()
   await page.getByRole('button', { name: 'Page view' }).tap()
   await expect(page.getByTitle('Open water')).toBeVisible()
+  await page.getByRole('button', { name: 'Close PDF' }).tap()
+  await expect(page.getByRole('button', { name: 'Open PDF' })).toBeVisible()
   await context.close()
+})
+
+test('workspace controls stay visible across phone, tablet and desktop widths', async ({ page }) => {
+  await page.goto('./')
+  const sweep = async () => {
+    for (const width of [320, 360, 390, 540, 541, 720, 721, 768, 850, 900, 960, 1024, 1366]) {
+      await page.setViewportSize({ width, height: 800 })
+      await checkWidth(page)
+      const clipped = await page.locator('.topbar-inner, nav, .editor-toolbar, .actions, .thumbnail-grid, .page-controls')
+        .evaluateAll(elements => elements.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className))
+      expect.soft(clipped, `Clipped controls at ${width}px`).toEqual([])
+    }
+  }
+  await page.getByText('Try a sample PDF').click()
+  await page.waitForSelector('.pdf-card')
+  await sweep()
+  await page.getByRole('button', { name: editor }).click()
+  await page.getByText('Try a sample PDF').click()
+  await page.waitForSelector('.text-region')
+  await sweep()
 })

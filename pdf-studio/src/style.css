@@ -141,7 +141,8 @@ nav button[aria-pressed=true]::after {
   background: linear-gradient(#e83b34, #d72e29);
   box-shadow: 0 4px 9px #dd352824, inset 0 0 0 1px #8c150e18;
 }
-.primary.large:hover:enabled { box-shadow: 0 5px 14px #dd352833; filter: brightness(.94); }
+.primary.large:hover:enabled { box-shadow: 0 5px 14px #dd352833; background: #c92620; }
+.large::after { content: ''; position: absolute; inset: 0; border-radius: 22px; }
 .large svg { width: 22px; height: 22px; stroke-width: 2.3; }
 .local-note { display: none; }
 .sample, .clear { color: #505a6d; margin-top: 21px; min-height: 46px; font-size: 15px; }
@@ -211,6 +212,8 @@ nav button[aria-pressed=true]::after {
 .page-controls svg { width: 17px; }
 
 /* PDF editor */
+.editor-title { display: flex; align-items: center; gap: 8px; }
+.editor-title .icon-button { width: 36px; height: 36px; }
 .edit-counter, .text-count { font-size: 14px; color: var(--muted); margin-right: 6px; white-space: nowrap; }
 .editor-layout {
   height: max(560px, calc(100dvh - 226px));
